@@ -1,9 +1,10 @@
 # AgentEval Lab
 
-AgentEval Lab is an open-source evaluation and repository-risk toolkit. It has two commands:
+AgentEval Lab is an open-source evaluation and repository-risk toolkit. It has three commands:
 
 - `agent-eval compare`: compare AI-agent traces and detect behavioral regressions.
 - `agent-eval scan`: perform a read-only, heuristic security review of a local open-source repository.
+- `agent-eval sandbox`: explicitly execute a supplied command in a restrictive, rootless Docker container and capture bounded output.
 
 ## Quick start
 
@@ -28,7 +29,27 @@ Optional integrations (install separately):
 - **Gitleaks** scans the working tree or Git history for exposed credentials. The scanner never includes secret values in its report.
 - **OpenSSF Scorecard** evaluates the GitHub repository's security posture, including supply-chain and maintainer practices. It needs a GitHub origin in the local clone; setting `GITHUB_AUTH_TOKEN` helps avoid API rate limits.
 
-The scanner does not install dependencies, import project modules, run setup scripts, or execute build steps. The optional scanners are invoked as separate local binaries. OSV-Scanner and Trivy may update/query vulnerability databases over the network; Gitleaks inspects local files and Git history. Review each tool's own data-handling documentation before scanning sensitive repositories.
+The `scan` command is read-only: it does not install dependencies, import project modules, run setup scripts, or execute build steps. Optional scanners are invoked as separate local binaries. OSV-Scanner and Trivy may query vulnerability databases online; Gitleaks inspects local files and Git history.
+
+## Explicit dynamic behavior observation
+
+Dynamic execution is deliberately separate from `scan`. It is never automatic. The sandbox command requires:
+- A rootless Docker daemon.
+- An image already present locally and pinned by SHA-256 digest.
+- An explicit command and argument list after `--`.
+
+Example (replace the digest with the verified digest of an image already pulled on your machine):
+
+```bash
+agent-eval sandbox ./target-repository \
+  --image python@sha256:<64-hex-digest> \
+  --timeout 30 --output behavior-report.json \
+  --command-json '["python","-V"]'
+```
+
+The runner disables networking, mounts the target read-only, uses a read-only container root filesystem, drops Linux capabilities, enables no-new-privileges, and applies memory, CPU, PID, temporary-filesystem, timeout and output limits. It refuses to run if Docker rootless mode cannot be confirmed. The image must be pre-pulled; the runner will not fetch images.
+
+**Important:** Container isolation is not equivalent to a disposable virtual machine. A container runtime or kernel vulnerability could still expose the host. This feature does not observe network behavior because networking is disabled, and a clean run is not proof that a repository is safe. Use a dedicated disposable host with no sensitive data. Do not run unknown installers or arbitrary project scripts on your everyday machine.
 
 ## What the repository scanner checks
 
@@ -45,9 +66,9 @@ Findings include a rule ID, severity, confidence, file path, line number, short 
 
 ## Important limitations
 
-This is a first-pass static assessment, not a malware sandbox, formal audit, or guarantee of safety. Static patterns can produce false positives and miss obfuscated, encrypted, staged, runtime-only or context-dependent behavior. It does not yet inspect full Git history, resolve every ecosystem's transitive dependency graph itself, verify release signatures/provenance, observe network behavior, or execute code in an isolated sandbox.
+This is an early-stage assessment toolkit, not a malware sandbox, formal audit, or guarantee of safety. Static patterns can produce false positives and miss obfuscated, encrypted, staged, runtime-only or context-dependent behavior. The opt-in container runner is only one additional observation layer; it is not a VM-grade sandbox, does not permit network access, and cannot prove absence of malicious behavior. The tool does not yet verify release signatures/provenance or provide complete transitive dependency coverage for every ecosystem.
 
-A result of `no_high_confidence_findings` means only that this scanner did not identify high-confidence issues in the inspected files. It does **not** mean the repository is safe. For high-risk adoption, combine this report with independent review, pinned source revisions, SBOM generation, dependency scanning, provenance verification and sandboxed execution.
+A result of `no_high_confidence_findings` means only that this scanner did not identify high-confidence issues in the inspected files. It does **not** mean the repository is safe. For high-risk adoption, combine this report with independent review, pinned source revisions, SBOM generation, dependency scanning, provenance verification and isolated dynamic analysis.
 
 ## AI-agent trace comparison
 
