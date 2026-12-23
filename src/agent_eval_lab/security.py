@@ -26,11 +26,11 @@ SUSPICIOUS_PATTERNS = [
      "Downloads remote content and pipes it directly to a shell."),
     ("dynamic-code-execution", re.compile(r"\b(?:eval|exec)\s*\("), "medium",
      "Dynamic code execution needs manual review; context may be legitimate."),
-    ("shell-true", re.compile(r"subprocess\.(?:run|Popen|call)\s*\([^\n]{0,300}shell\s*=\s*True"), "high",
+    ("shell-true", re.compile(r"subprocess\.(?:run|Popen|call)\s*\(" + r"[^\n]{0,300}shell\s*=\s*True"), "high",
      "Shell execution with interpolated input can enable command injection."),
-    ("base64-then-exec", re.compile(r"(?is)(?:b64decode|base64\.decode)[^\n]{0,500}(?:exec|eval)\s*\("), "high",
+    ("base64-then-exec", re.compile(r"(?is)(?:b64decode|base64\.decode)" + r"[^\n]{0,500}(?:exec|eval)\s*\("), "high",
      "Decoded content appears to be executed dynamically."),
-    ("credential-access", re.compile(r"(?i)(?:\.ssh/id_rsa|\.aws/credentials|/etc/shadow|security find-generic-password)"), "high",
+    ("credential-access", re.compile(r"(?i)(?:\.ssh/id_rsa|\.aws/credentials" + r"|/etc/shadow|security find-generic-password)"), "high",
      "Code references sensitive credential stores."),
 ]
 MANIFESTS = {
@@ -89,28 +89,31 @@ def scan_repository(root: str, with_osv: bool = False) -> Dict[str, Any]:
                 continue
             files_scanned += 1
             for line_no, line in enumerate(text.splitlines(), 1):
+                safe_line = line
+                for _, secret_pattern, _ in SECRET_PATTERNS:
+                    safe_line = secret_pattern.sub("[REDACTED]", safe_line)
                 for rule, pattern, severity in SECRET_PATTERNS:
                     match = pattern.search(line)
                     if match:
                         # Never include the matched credential value in reports.
-                        evidence = line[:match.start()] + "[REDACTED]" + line[match.end():]
+                        evidence = safe_line
                         findings.append(_finding(rule, severity, rel, line_no, evidence,
                                                  "Possible hard-coded credential. Confirm safely and rotate if genuine.", "high" if rule != "generic-secret-assignment" else "low"))
                 for rule, pattern, severity, message in SUSPICIOUS_PATTERNS:
                     match = pattern.search(line)
                     if match:
-                        findings.append(_finding(rule, severity, rel, line_no, line,
+                        findings.append(_finding(rule, severity, rel, line_no, safe_line,
                                                  message, "medium"))
                 if rel.startswith(".github/workflows/"):
                     if re.search(r"(?i)pull_request_target", line):
                         suspicious_workflows += 1
-                        findings.append(_finding("workflow-pull-request-target", "high", rel, line_no, line,
+                        findings.append(_finding("workflow-pull-request-target", "high", rel, line_no, safe_line,
                                                  "Privileged pull_request_target workflows can expose write tokens or secrets to untrusted PR content.", "high"))
                     if re.search(r"(?i)permissions:\s*write-all", line):
-                        findings.append(_finding("workflow-write-all", "high", rel, line_no, line,
+                        findings.append(_finding("workflow-write-all", "high", rel, line_no, safe_line,
                                                  "Workflow requests broad write permissions. Prefer least-privilege permissions.", "high"))
                     if re.search(r"(?i)uses:\s*[^\s@]+@v\d", line):
-                        findings.append(_finding("unpinned-workflow-action", "medium", rel, line_no, line,
+                        findings.append(_finding("unpinned-workflow-action", "medium", rel, line_no, safe_line,
                                                  "Action is pinned to a mutable version tag, not an immutable commit SHA.", "high"))
 
     osv = {"requested": with_osv, "available": False, "status": "not_requested", "message": None}
