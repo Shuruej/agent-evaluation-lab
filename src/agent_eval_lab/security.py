@@ -239,13 +239,22 @@ def _github_remote(base: Path) -> Optional[str]:
         content = config.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         return None
-    section = re.search(r'(?ms)^\[remote "origin"\]\s*\n(.*?)(?=^\[|\Z)', content)
-    if not section:
+    remote = None
+    in_origin = False
+    for line in content.splitlines():
+        stripped = line.strip()
+        if stripped.lower() == '[remote "origin"]':
+            in_origin = True
+            continue
+        if stripped.startswith("["):
+            in_origin = False
+            continue
+        if in_origin and stripped.lower().startswith("url"):
+            if "=" in stripped:
+                remote = stripped.split("=", 1)[1].strip()
+                break
+    if not remote:
         return None
-    match = re.search(r"(?im)^\s*url\s*=\s*(\S+)", section.group(1))
-    if not match:
-        return None
-    remote = match.group(1).strip()
     patterns = (
         r"^(?:https?://)?github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$",
         r"^git@github\.com:([^/]+)/([^/]+?)(?:\.git)?$",
