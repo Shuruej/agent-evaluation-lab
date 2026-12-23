@@ -1,5 +1,8 @@
+import json
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from agent_eval_lab.security import scan_repository
@@ -50,6 +53,23 @@ class RepositorySecurityTests(unittest.TestCase):
             self.assertEqual(report["verdict"], "no_high_confidence_findings")
             self.assertIn("cannot prove", report["disclaimer"])
             self.assertEqual(report["checks"]["runtime_execution"], "not_performed")
+
+
+    def test_osv_advisories_change_verdict_and_are_surfaced(self):
+        payload = {"results": [{"source": {"path": "requirements.txt"}, "packages": [
+            {"package": {"name": "example", "version": "1.0", "ecosystem": "PyPI"},
+             "vulnerabilities": [{"id": "GHSA-test", "aliases": ["CVE-2099-0001"]}]}
+        ]}]}
+        completed = subprocess.CompletedProcess(
+            args=["osv-scanner"], returncode=1, stdout=json.dumps(payload), stderr=""
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("agent_eval_lab.security.shutil.which", return_value="/usr/bin/osv-scanner"):
+                with patch("agent_eval_lab.security.subprocess.run", return_value=completed):
+                    report = scan_repository(directory, with_osv=True)
+        self.assertEqual(report["verdict"], "dependency_review_required")
+        self.assertEqual(report["summary"]["known_dependency_advisories"], 1)
+        self.assertEqual(report["osv_scanner"]["advisories"][0]["id"], "GHSA-test")
 
     def test_invalid_target_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
