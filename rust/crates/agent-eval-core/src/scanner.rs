@@ -4,12 +4,7 @@ use crate::{
 };
 use ignore::WalkBuilder;
 use regex::Regex;
-use std::{
-    fs,
-    path::Path,
-    sync::OnceLock,
-    time::Instant,
-};
+use std::{fs, path::Path, sync::OnceLock, time::Instant};
 
 const ENGINE_ID: &str = "rust-secret-scan";
 const MAX_FILE_BYTES: u64 = 1_048_576;
