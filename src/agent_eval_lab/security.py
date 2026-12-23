@@ -280,23 +280,39 @@ def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False,
                         evidence = safe_line
                         findings.append(_finding(rule, severity, rel, line_no, evidence,
                                                  "Possible hard-coded credential. Confirm safely and rotate if genuine.", "high" if rule != "generic-secret-assignment" else "low"))
-                for rule, pattern, severity, message in SUSPICIOUS_PATTERNS:
-                    match = pattern.search(line)
-                    if match:
-                        nonproduction = _is_nonproduction_path(rel)
-                        downgrade = nonproduction and severity in {"critical", "high"}
-                        reported_severity = "medium" if downgrade else severity
-                        confidence = "low" if nonproduction else "medium"
-                        reported_message = message
-                        if nonproduction:
-                            reported_message = message + " This match is in documentation, tests, or fixture data; review context before treating it as executable behavior."
-                        findings.append(_finding(rule, reported_severity, rel, line_no, safe_line,
-                                                 reported_message, confidence))
-                if rel.startswith(".github/workflows/") and not line.lstrip().startswith("#"):
+                line_is_comment = line.lstrip().startswith(("#", "//", "/*", "*"))
+                if not line_is_comment:
+                    for rule, pattern, severity, message in SUSPICIOUS_PATTERNS:
+                        match = pattern.search(line)
+                        if match:
+                            nonproduction = _is_nonproduction_path(rel)
+                            downgrade = nonproduction and severity in {"critical", "high"}
+                            reported_severity = "medium" if downgrade else severity
+                            confidence = "low" if nonproduction else "medium"
+                            reported_message = message
+                            if nonproduction:
+                                reported_message = message + " This match is in documentation, tests, or fixture data; review context before treating it as executable behavior."
+                            findings.append(_finding(rule, reported_severity, rel, line_no, safe_line,
+                                                     reported_message, confidence))
+                if rel.startswith(".github/workflows/") and not line_is_comment:
                     if re.search(r"(?i)pull_request_target", line):
                         suspicious_workflows += 1
-                        findings.append(_finding("workflow-pull-request-target", "high", rel, line_no, safe_line,
-                                                 "Privileged pull_request_target workflows can expose write tokens or secrets to untrusted PR content.", "high"))
+                        workflow_code = "\\n".join(part for part in text.splitlines() if not part.lstrip().startswith("#"))
+                        elevated = bool(
+                            re.search(r"(?im)^\\s*permissions:\\s*write-all\\s*$", workflow_code)
+                            or re.search(r"(?im)^\\s*(?:contents|pull-requests|actions):\\s*write\\s*$", workflow_code)
+                            or re.search(r"(?i)secrets\\.", workflow_code)
+                            or re.search(r"(?i)ref:\\s*\\$\\{\\{\\s*github\\.event\\.pull_request\\.(?:head\\.sha|head\\.ref)", workflow_code)
+                        )
+                        severity = "high" if elevated else "medium"
+                        confidence = "high" if elevated else "medium"
+                        message = (
+                            "Privileged pull_request_target workflow also appears to grant write permissions, expose secrets, or check out untrusted PR code."
+                            if elevated else
+                            "Privileged pull_request_target trigger detected. Review permissions and ensure the workflow only checks out trusted base-branch code."
+                        )
+                        findings.append(_finding("workflow-pull-request-target", severity, rel, line_no, safe_line,
+                                                 message, confidence))
                     if re.search(r"(?i)permissions:\s*write-all", line):
                         findings.append(_finding("workflow-write-all", "high", rel, line_no, safe_line,
                                                  "Workflow requests broad write permissions. Prefer least-privilege permissions.", "high"))
