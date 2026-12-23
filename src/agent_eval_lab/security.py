@@ -232,7 +232,95 @@ def _is_nonproduction_path(path: str) -> bool:
     parts = [part.lower() for part in Path(path).parts]
     return _is_test_or_fixture_path(path) or "docs" in parts or Path(path).suffix.lower() in {".md", ".rst"}
 
-def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False, with_gitleaks: bool = False) -> Dict[str, Any]:
+
+def _github_remote(base: Path) -> Optional[str]:
+    config = base / ".git" / "config"
+    try:
+        content = config.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    section = re.search(r'(?ms)^\[remote "origin"\]\s*\n(.*?)(?=^\[|\Z)', content)
+    if not section:
+        return None
+    match = re.search(r"(?im)^\s*url\s*=\s*(\S+)", section.group(1))
+    if not match:
+        return None
+    remote = match.group(1).strip()
+    patterns = (
+        r"^(?:https?://)?github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$",
+        r"^git@github\.com:([^/]+)/([^/]+?)(?:\.git)?$",
+        r"^ssh://git@github\.com/([^/]+)/([^/]+?)(?:\.git)?$",
+    )
+    for pattern in patterns:
+        found = re.match(pattern, remote, re.IGNORECASE)
+        if found:
+            return "github.com/{}/{}".format(found.group(1), found.group(2))
+    return None
+
+
+def _scan_scorecard(base: Path) -> Dict[str, Any]:
+    state: Dict[str, Any] = {
+        "requested": True, "available": False, "status": "skipped",
+        "repository": None, "overall_score": None, "check_count": 0, "message": None,
+    }
+    findings: List[Dict[str, Any]] = []
+    binary = shutil.which("scorecard")
+    if not binary:
+        state["message"] = "scorecard executable not found; install OpenSSF Scorecard and rerun."
+        return {"state": state, "findings": findings}
+    state["available"] = True
+    repository = _github_remote(base)
+    if not repository:
+        state["message"] = "No supported GitHub origin found in .git/config; Scorecard remote scan was skipped."
+        return {"state": state, "findings": findings}
+    state["repository"] = repository
+    try:
+        completed = subprocess.run(
+            [binary, "--repo=" + repository, "--format=json", "--show-details"],
+            capture_output=True, text=True, timeout=600, check=False,
+        )
+        if completed.returncode != 0:
+            state.update(status="error", message=(completed.stderr or "OpenSSF Scorecard failed")[:1000])
+            return {"state": state, "findings": findings}
+        report = json.loads(completed.stdout or "{}")
+        if not isinstance(report, dict):
+            state.update(status="error", message="OpenSSF Scorecard returned an unexpected JSON shape.")
+            return {"state": state, "findings": findings}
+        score = report.get("overallScore", report.get("score"))
+        if score is None and isinstance(report.get("scorecard"), dict):
+            score = report["scorecard"].get("score")
+        if isinstance(score, (int, float)) and not isinstance(score, bool):
+            state["overall_score"] = float(score)
+        checks = report.get("checks", [])
+        if not isinstance(checks, list):
+            checks = []
+        for item in checks:
+            if not isinstance(item, dict):
+                continue
+            value = item.get("score")
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+                continue
+            name = str(item.get("name") or "unnamed-check")
+            reason = str(item.get("reason") or "OpenSSF Scorecard check returned a low score.")
+            if value <= 3:
+                severity = "high"
+            elif value <= 6:
+                severity = "medium"
+            else:
+                severity = "low"
+            details = item.get("details")
+            if isinstance(details, list):
+                reason += " " + "; ".join(str(part) for part in details[:2])
+            findings.append(_finding(
+                "scorecard:" + name.lower(), severity, "", 0,
+                "Score: {}/10".format(value), reason[:1000], "high",
+            ))
+        state.update(status="completed", check_count=len(checks))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        state.update(status="error", message=str(exc)[:1000])
+    return {"state": state, "findings": findings}
+
+def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False, with_gitleaks: bool = False, with_scorecard: bool = False) -> Dict[str, Any]:
     """Scan a local source tree without executing project code."""
     base = Path(root).resolve()
     if not base.exists() or not base.is_dir():
@@ -350,10 +438,15 @@ def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False,
         "state": {"requested": False, "available": False, "status": "not_requested", "finding_count": 0, "message": None},
         "findings": [],
     }
+    scorecard_result = _scan_scorecard(base) if with_scorecard else {
+        "state": {"requested": False, "available": False, "status": "not_requested", "repository": None, "overall_score": None, "check_count": 0, "message": None},
+        "findings": [],
+    }
     trivy_result = _scan_trivy(base) if with_trivy else {
         "state": {"requested": False, "available": False, "status": "not_requested", "finding_count": 0, "message": None},
         "findings": [],
     }
+    findings.extend(scorecard_result["findings"])
     findings.extend(gitleaks_result["findings"])
     findings.extend(trivy_result["findings"])
     osv["vulnerability_count"] = len(advisories)
@@ -386,6 +479,7 @@ def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False,
             "dependency_advisories": osv["status"],
             "secret_history": gitleaks_result["state"]["status"],
             "trivy": trivy_result["state"]["status"],
+            "scorecard": scorecard_result["state"]["status"],
             "workflow_review": "heuristic_static_patterns",
             "runtime_execution": "not_performed",
             "network_behavior": "not_observed",
@@ -395,5 +489,6 @@ def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False,
         "osv_scanner": osv,
         "gitleaks": gitleaks_result["state"],
         "trivy": trivy_result["state"],
+        "scorecard": scorecard_result["state"],
         "findings": findings,
     }
