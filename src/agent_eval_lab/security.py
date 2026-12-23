@@ -193,7 +193,7 @@ def scan_repository(root: str, with_osv: bool = False) -> Dict[str, Any]:
         "summary": {
             "files_scanned": files_scanned, "skipped_large_files": skipped_large,
             "dependency_manifests": sorted(set(manifest_paths)), "findings": counts,
-            "total_findings": len(findings), "known_dependency_advisories": len(advisories), "known_dependency_advisories": len(advisories),
+            "total_findings": len(findings), "known_dependency_advisories": len(advisories),
         },
         "checks": {
             "source_review": "heuristic_static_patterns",
