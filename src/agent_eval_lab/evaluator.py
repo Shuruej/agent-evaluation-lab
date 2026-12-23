@@ -49,6 +49,27 @@ def load_jsonl(path: str) -> List[Dict[str, Any]]:
     return records
 
 
+def _index_records(records: Iterable[Dict[str, Any]], label: str) -> Dict[str, Dict[str, Any]]:
+    """Index records and validate IDs even when compare_runs is called directly."""
+    indexed: Dict[str, Dict[str, Any]] = {}
+    for position, record in enumerate(records, start=1):
+        if not isinstance(record, dict):
+            raise EvaluationInputError(
+                "{} record {} must be an object".format(label, position)
+            )
+        case_id = record.get("case_id")
+        if not isinstance(case_id, str) or not case_id.strip():
+            raise EvaluationInputError(
+                "{} record {} has an invalid case_id".format(label, position)
+            )
+        if case_id in indexed:
+            raise EvaluationInputError(
+                "{} contains duplicate case_id {!r}".format(label, case_id)
+            )
+        indexed[case_id] = record
+    return indexed
+
+
 def _check(record: Dict[str, Any]) -> Optional[bool]:
     """Return True/False when assertions exist, otherwise None (unverified)."""
     assertions = 0
@@ -89,10 +110,8 @@ def compare_runs(
     baseline: Iterable[Dict[str, Any]], candidate: Iterable[Dict[str, Any]]
 ) -> Dict[str, Any]:
     """Compare two sets of records keyed by case_id and return a JSON-serializable report."""
-    old = {record["case_id"]: record for record in baseline}
-    new = {record["case_id"]: record for record in candidate}
-    if len(old) != len(list(old.keys())) or len(new) != len(list(new.keys())):
-        raise EvaluationInputError("case_id values must be unique")
+    old = _index_records(baseline, "baseline")
+    new = _index_records(candidate, "candidate")
 
     cases = []
     regressions = []
@@ -104,8 +123,7 @@ def compare_runs(
             cases.append({"case_id": case_id, "status": "added"})
             continue
         if after is None:
-            item = {"case_id": case_id, "status": "removed"}
-            cases.append(item)
+            cases.append({"case_id": case_id, "status": "removed"})
             regressions.append(case_id)
             continue
 
@@ -135,7 +153,10 @@ def compare_runs(
             item["token_delta"] = round(new_tokens - old_tokens, 3)
         cases.append(item)
 
-    checked = [case for case in cases if case["status"] in ("passing", "failing", "regression", "improved")]
+    checked = [
+        case for case in cases
+        if case["status"] in ("passing", "failing", "regression", "improved")
+    ]
     passing = sum(1 for case in checked if case["status"] in ("passing", "improved"))
     failing = sum(1 for case in checked if case["status"] in ("failing", "regression"))
     return {
