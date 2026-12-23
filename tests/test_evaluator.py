@@ -25,7 +25,8 @@ class CompareRunsTests(unittest.TestCase):
         self.assertEqual(report["improvements"], ["fixed"])
         self.assertEqual(report["summary"]["added"], 1)
         self.assertEqual(report["summary"]["regressions"], 1)
-        self.assertEqual(report["cases"][2]["latency_delta_ms"], 25.0)
+        stable = next(case for case in report["cases"] if case["case_id"] == "stable")
+        self.assertEqual(stable["latency_delta_ms"], 25.0)
 
     def test_tool_call_assertions_are_checked(self):
         baseline = [{"case_id": "tools", "expected_tool_calls": ["search"], "tool_calls": ["search"]}]
@@ -43,6 +44,19 @@ class CompareRunsTests(unittest.TestCase):
         self.assertEqual(report["summary"]["unverified"], 1)
         self.assertIsNone(report["summary"]["pass_rate"])
 
+    def test_added_case_is_not_counted_as_pass(self):
+        report = compare_runs([], [{"case_id": "new", "expected_output": "ok", "output": "ok"}])
+        self.assertEqual(report["summary"]["added"], 1)
+        self.assertEqual(report["summary"]["passing"], 0)
+        self.assertIsNone(report["summary"]["pass_rate"])
+
+    def test_token_delta_supports_usage_object(self):
+        report = compare_runs(
+            [{"case_id": "tokens", "usage": {"total_tokens": 12}}],
+            [{"case_id": "tokens", "usage": {"total_tokens": 19}}],
+        )
+        self.assertEqual(report["cases"][0]["token_delta"], 7.0)
+
     def test_load_jsonl_rejects_duplicate_ids(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "runs.jsonl"
@@ -58,6 +72,20 @@ class CompareRunsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "runs.jsonl"
             path.write_text("{not json}\n", encoding="utf-8")
+            with self.assertRaises(EvaluationInputError):
+                load_jsonl(str(path))
+
+    def test_load_jsonl_rejects_non_object_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.jsonl"
+            path.write_text('["not", "an", "object"]\n', encoding="utf-8")
+            with self.assertRaises(EvaluationInputError):
+                load_jsonl(str(path))
+
+    def test_load_jsonl_rejects_blank_case_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.jsonl"
+            path.write_text(json.dumps({"case_id": "  "}) + "\n", encoding="utf-8")
             with self.assertRaises(EvaluationInputError):
                 load_jsonl(str(path))
 
