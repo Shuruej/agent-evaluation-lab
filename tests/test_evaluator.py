@@ -99,5 +99,73 @@ class CompareRunsTests(unittest.TestCase):
                 load_jsonl(str(path))
 
 
+    def test_load_jsonl_rejects_non_standard_json_numbers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.jsonl"
+            path.write_text('{"case_id":"bad","latency_ms":NaN}\\n', encoding="utf-8")
+            with self.assertRaises(EvaluationInputError):
+                load_jsonl(str(path))
+
+    def test_load_jsonl_rejects_invalid_utf8(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.jsonl"
+            path.write_bytes(b'{"case_id":"ok"}\\n\\xff')
+            with self.assertRaises(EvaluationInputError):
+                load_jsonl(str(path))
+
+    def test_load_jsonl_rejects_padded_case_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "runs.jsonl"
+            path.write_text(json.dumps({"case_id": " padded "}), encoding="utf-8")
+            with self.assertRaises(EvaluationInputError):
+                load_jsonl(str(path))
+
+    def test_compare_runs_rejects_malformed_tool_call_assertions(self):
+        malformed = [{"case_id": "bad", "expected_tool_calls": "search"}]
+        with self.assertRaises(EvaluationInputError):
+            compare_runs(malformed, [])
+
+    def test_compare_runs_rejects_non_string_tool_names(self):
+        malformed = [{"case_id": "bad", "tool_calls": ["search", 7]}]
+        with self.assertRaises(EvaluationInputError):
+            compare_runs([], malformed)
+
+    def test_non_finite_and_boolean_metrics_are_ignored(self):
+        baseline = [{"case_id": "metrics", "latency_ms": float("nan"), "total_tokens": True}]
+        candidate = [{"case_id": "metrics", "latency_ms": float("inf"), "total_tokens": 20}]
+        report = compare_runs(baseline, candidate)
+        self.assertNotIn("latency_delta_ms", report["cases"][0])
+        self.assertNotIn("token_delta", report["cases"][0])
+        json.dumps(report, allow_nan=False)
+
+    def test_extremely_large_integer_metrics_do_not_crash(self):
+        huge = 10 ** 10000
+        report = compare_runs(
+            [{"case_id": "huge", "total_tokens": huge}],
+            [{"case_id": "huge", "total_tokens": 10}],
+        )
+        self.assertNotIn("token_delta", report["cases"][0])
+
+    def test_generator_inputs_are_supported(self):
+        baseline = (item for item in [{"case_id": "one", "expected_output": "ok", "output": "ok"}])
+        candidate = (item for item in [{"case_id": "one", "expected_output": "ok", "output": "ok"}])
+        self.assertEqual(compare_runs(baseline, candidate)["summary"]["passing"], 1)
+
+    def test_report_order_is_deterministic(self):
+        first = compare_runs(
+            [{"case_id": "z"}, {"case_id": "a"}], [{"case_id": "b"}, {"case_id": "z"}]
+        )
+        second = compare_runs(
+            [{"case_id": "a"}, {"case_id": "z"}], [{"case_id": "z"}, {"case_id": "b"}]
+        )
+        self.assertEqual(first, second)
+
+    def test_empty_trace_files_are_valid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "empty.jsonl"
+            path.write_text("\\n  \\n", encoding="utf-8")
+            self.assertEqual(load_jsonl(str(path)), [])
+
+
 if __name__ == "__main__":
     unittest.main()
