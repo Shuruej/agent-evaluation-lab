@@ -297,12 +297,12 @@ def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False,
                 if rel.startswith(".github/workflows/") and not line_is_comment:
                     if re.search(r"(?i)pull_request_target", line):
                         suspicious_workflows += 1
-                        workflow_code = "\\n".join(part for part in text.splitlines() if not part.lstrip().startswith("#"))
+                        workflow_code = "\n".join(part for part in text.splitlines() if not part.lstrip().startswith("#"))
                         elevated = bool(
-                            re.search(r"(?im)^\\s*permissions:\\s*write-all\\s*$", workflow_code)
-                            or re.search(r"(?im)^\\s*(?:contents|pull-requests|actions):\\s*write\\s*$", workflow_code)
-                            or re.search(r"(?i)secrets\\.", workflow_code)
-                            or re.search(r"(?i)ref:\\s*\\$\\{\\{\\s*github\\.event\\.pull_request\\.(?:head\\.sha|head\\.ref)", workflow_code)
+                            re.search(r"(?im)^\s*permissions:\s*write-all\s*$", workflow_code)
+                            or re.search(r"(?im)^\s*(?:contents|pull-requests|actions):\s*write\s*$", workflow_code)
+                            or re.search(r"(?i)secrets\.", workflow_code)
+                            or re.search(r"(?i)ref:\s*\$\{\{\s*github\.event\.pull_request\.(?:head\.sha|head\.ref)", workflow_code)
                         )
                         severity = "high" if elevated else "medium"
                         confidence = "high" if elevated else "medium"
