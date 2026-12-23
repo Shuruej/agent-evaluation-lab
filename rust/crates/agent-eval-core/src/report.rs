@@ -249,8 +249,7 @@ mod tests {
         report.refresh_summary();
 
         let encoded = serde_json::to_string(&report).expect("serialize report");
-        let decoded: AssessmentReport =
-            serde_json::from_str(&encoded).expect("deserialize report");
+        let decoded: AssessmentReport = serde_json::from_str(&encoded).expect("deserialize report");
 
         assert_eq!(decoded, report);
         assert!(decoded.validate().is_ok());
@@ -281,8 +280,12 @@ mod tests {
             identifier: "repo".to_owned(),
             revision: None,
         });
-        report.findings.push(sample_finding("duplicate", Severity::Low));
-        report.findings.push(sample_finding("duplicate", Severity::High));
+        report
+            .findings
+            .push(sample_finding("duplicate", Severity::Low));
+        report
+            .findings
+            .push(sample_finding("duplicate", Severity::High));
 
         assert!(report
             .validate()
