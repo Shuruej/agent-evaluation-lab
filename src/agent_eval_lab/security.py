@@ -169,12 +169,18 @@ def scan_repository(root: str, with_osv: bool = False) -> Dict[str, Any]:
             except (OSError, subprocess.TimeoutExpired) as exc:
                 osv.update(status="error", message=str(exc))
 
-    advisories = _extract_osv_advisories(osv.get("report", {})) if isinstance(osv.get("report"), dict) else []\n    osv["vulnerability_count"] = len(advisories)\n    osv["advisories"] = advisories\n\n    rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+    advisories = _extract_osv_advisories(osv.get("report", {})) if isinstance(osv.get("report"), dict) else []
+    osv["vulnerability_count"] = len(advisories)
+    osv["advisories"] = advisories
+
+    rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
     findings.sort(key=lambda item: (-rank[item["severity"]], item["path"], item["line"], item["id"]))
     counts = {level: sum(1 for item in findings if item["severity"] == level)
               for level in ("critical", "high", "medium", "low")}
     if counts["critical"] or counts["high"]:
         verdict = "high_risk"
+    elif advisories:
+        verdict = "dependency_review_required"
     elif counts["medium"]:
         verdict = "caution"
     else:
@@ -187,7 +193,7 @@ def scan_repository(root: str, with_osv: bool = False) -> Dict[str, Any]:
         "summary": {
             "files_scanned": files_scanned, "skipped_large_files": skipped_large,
             "dependency_manifests": sorted(set(manifest_paths)), "findings": counts,
-            "total_findings": len(findings), "known_dependency_advisories": len(advisories),
+            "total_findings": len(findings), "known_dependency_advisories": len(advisories), "known_dependency_advisories": len(advisories),
         },
         "checks": {
             "source_review": "heuristic_static_patterns",
