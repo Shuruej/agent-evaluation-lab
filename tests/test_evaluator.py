@@ -57,6 +57,15 @@ class CompareRunsTests(unittest.TestCase):
         )
         self.assertEqual(report["cases"][0]["token_delta"], 7.0)
 
+    def test_compare_runs_rejects_duplicate_ids(self):
+        duplicate = [{"case_id": "same"}, {"case_id": "same"}]
+        with self.assertRaises(EvaluationInputError):
+            compare_runs(duplicate, [])
+
+    def test_compare_runs_rejects_invalid_records(self):
+        with self.assertRaises(EvaluationInputError):
+            compare_runs([{"case_id": ""}], [])
+
     def test_load_jsonl_rejects_duplicate_ids(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "runs.jsonl"
