@@ -161,6 +161,9 @@ def scan_repository(root: str, with_osv: bool = False) -> Dict[str, Any]:
                         osv.update(status="completed", report=json.loads(completed.stdout))
                     except json.JSONDecodeError:
                         osv.update(status="error", message="OSV-Scanner returned invalid JSON.")
+                elif completed.returncode == 128:
+                    osv.update(status="no_packages_detected",
+                               message="OSV-Scanner did not identify supported packages; dependency coverage is incomplete.")
                 else:
                     osv.update(status="error", message=(completed.stderr or "OSV-Scanner failed")[:1000])
             except (OSError, subprocess.TimeoutExpired) as exc:
