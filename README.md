@@ -31,7 +31,7 @@ The scanner does not install dependencies, import project modules, run setup scr
 - Prebuilt executable artifacts and symbolic links.
 - Presence of common dependency manifests, with optional OSV-Scanner integration for known advisories.
 
-Findings include a rule ID, severity, confidence, file path, line number, short evidence and explanation. Use `--fail-on high` in automation to fail a check when high or critical findings are present.
+Findings include a rule ID, severity, confidence, file path, line number, short evidence and explanation. Use `--fail-on high` in automation to fail on high or critical static findings, or `--fail-on any` to fail when any finding or known dependency advisory is reported.
 
 ## Important limitations
 
