@@ -27,3 +27,8 @@ jobs:
         run: |
           agent-eval compare examples/baseline.jsonl examples/candidate.jsonl --output /tmp/report.json
           python -c "import json; r=json.load(open('/tmp/report.json')); assert r['summary']['regressions'] == 1; assert r['summary']['added'] == 1"
+
+      - name: Real repository security-scan smoke test
+        run: |
+          agent-eval scan . --output /tmp/security-report.json
+          python -c "import json; r=json.load(open('/tmp/security-report.json')); assert r['schema_version'] == 1; assert r['summary']['files_scanned'] > 0; print(json.dumps(r['summary'])); print(json.dumps(r['findings'][:10]))"
