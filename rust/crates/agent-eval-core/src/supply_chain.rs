@@ -7,9 +7,9 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeSet, HashMap},
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -358,7 +358,7 @@ pub fn scan_dependencies(
                     continue;
                 }
                 let version_listed = versions.is_some_and(|items| items.iter().any(|item| item.as_str() == Some(&package.version)));
-                let range_listed = ranges.is_some_and(|items| version_in_affected_range(&package.version, item_events(items)));
+                let range_listed = ranges.is_some_and(|items| version_in_affected_range(&package.version, items));
                 if !version_listed && !range_listed {
                     continue;
                 }
@@ -377,7 +377,7 @@ pub fn scan_dependencies(
                         column: None,
                     });
                     findings.push(Finding {
-                        id: format!("OSV:{}:{}:{}:{}", advisory_id, instance.ecosystem, instance.name, instance.version),
+                        id: format!("OSV:{}:{}:{}:{}:{}", advisory_id, instance.ecosystem, instance.name, instance.version, instance.lockfile),
                         engine: ENGINE_ID.to_owned(),
                         category: "dependency_vulnerability".to_owned(),
                         rule_id: advisory_id.clone(),
@@ -498,11 +498,53 @@ fn npm_name_from_path(path: &str) -> Option<String> {
     }
 }
 
-fn item_events(_items: &[Value]) -> Vec<(String, String)> {
-    Vec::new()
-}
+fn version_in_affected_range(version: &str, ranges: &[Value]) -> bool {
+    let normalized = version.strip_prefix('v').unwrap_or(version);
+    let Ok(candidate) = semver::Version::parse(normalized) else {
+        return false;
+    };
 
-fn version_in_affected_range(_version: &str, _events: Vec<(String, String)>) -> bool {
+    for range in ranges {
+        let range_type = range.get("type").and_then(Value::as_str).unwrap_or("");
+        if range_type != "SEMVER" && range_type != "ECOSYSTEM" {
+            continue;
+        }
+        let Some(events) = range.get("events").and_then(Value::as_array) else {
+            continue;
+        };
+        let mut lower: Option<semver::Version> = None;
+        for event in events {
+            if let Some(introduced) = event.get("introduced").and_then(Value::as_str) {
+                lower = if introduced == "0" {
+                    Some(semver::Version::new(0, 0, 0))
+                } else {
+                    semver::Version::parse(introduced.strip_prefix('v').unwrap_or(introduced)).ok()
+                };
+            }
+            if let Some(fixed) = event.get("fixed").and_then(Value::as_str) {
+                if let Ok(upper) = semver::Version::parse(fixed.strip_prefix('v').unwrap_or(fixed)) {
+                    let after_lower = lower.as_ref().is_none_or(|start| candidate >= *start);
+                    if after_lower && candidate < upper { return true; }
+                }
+                lower = None;
+            }
+            if let Some(last_affected) = event.get("last_affected").and_then(Value::as_str) {
+                if let Ok(upper) = semver::Version::parse(last_affected.strip_prefix('v').unwrap_or(last_affected)) {
+                    let after_lower = lower.as_ref().is_none_or(|start| candidate >= *start);
+                    if after_lower && candidate <= upper { return true; }
+                }
+                lower = None;
+            }
+            if let Some(limit) = event.get("limit").and_then(Value::as_str) {
+                if let Ok(upper) = semver::Version::parse(limit.strip_prefix('v').unwrap_or(limit)) {
+                    let after_lower = lower.as_ref().is_none_or(|start| candidate >= *start);
+                    if after_lower && candidate < upper { return true; }
+                }
+                lower = None;
+            }
+        }
+        if lower.as_ref().is_some_and(|start| candidate >= *start) { return true; }
+    }
     false
 }
 
@@ -624,6 +666,33 @@ source = "git+https://example.invalid/private-crate#deadbeef"
             parse_cargo_lock("not = [valid", "Cargo.lock"),
             Err(ParseLockError::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn matches_semver_advisory_ranges_with_exclusive_fixed_version() {
+        let ranges = vec![serde_json::json!({
+            "type": "SEMVER",
+            "events": [{"introduced": "1.0.0"}, {"fixed": "1.2.0"}]
+        })];
+        assert!(version_in_affected_range("1.0.0", &ranges));
+        assert!(version_in_affected_range("1.1.9", &ranges));
+        assert!(!version_in_affected_range("1.2.0", &ranges));
+        assert!(!version_in_affected_range("0.9.9", &ranges));
+    }
+
+    #[test]
+    fn supports_multiple_affected_version_intervals() {
+        let ranges = vec![serde_json::json!({
+            "type": "ECOSYSTEM",
+            "events": [
+                {"introduced": "0"}, {"fixed": "1.0.0"},
+                {"introduced": "1.5.0"}, {"last_affected": "1.5.2"}
+            ]
+        })];
+        assert!(version_in_affected_range("0.8.0", &ranges));
+        assert!(!version_in_affected_range("1.2.0", &ranges));
+        assert!(version_in_affected_range("1.5.2", &ranges));
+        assert!(!version_in_affected_range("1.5.3", &ranges));
     }
 
     #[test]
