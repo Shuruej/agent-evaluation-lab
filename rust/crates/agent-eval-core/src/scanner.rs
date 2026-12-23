@@ -150,6 +150,8 @@ pub fn scan_repository(root: &Path, config: &ScanConfig) -> Result<AssessmentRep
             )
         })
         .hidden(false)
+        .require_git(false)
+        .sort_by_file_path(|left, right| left.cmp(right))
         .git_ignore(true)
         .git_global(true)
         .git_exclude(true)
