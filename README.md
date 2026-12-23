@@ -41,7 +41,7 @@ The scanner does not install dependencies, import project modules, run setup scr
 - Optional Gitleaks integration for secrets in the working tree and Git history. Secret values are withheld from AgentEval Lab reports.
 - Optional OpenSSF Scorecard integration for repository-level security posture checks.
 
-Findings include a rule ID, severity, confidence, file path, line number, short evidence and explanation. Use `--fail-on high` in automation to fail on high or critical static findings, or `--fail-on any` to fail when any finding or known dependency advisory is reported.
+Findings include a rule ID, severity, confidence, file path, line number, short evidence and explanation. Use `--fail-on high` in automation to fail on high or critical findings. Use `--fail-on any` for a strict gate: it fails on any finding, known dependency advisory, or requested scanner that is unavailable, errors, or cannot identify supported packages.
 
 ## Important limitations
 
