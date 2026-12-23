@@ -52,7 +52,13 @@ def main(argv=None):
             return 2
         if args.fail_on:
             if args.fail_on == "any":
-                if report["findings"] or report["summary"]["known_dependency_advisories"]:
+                incomplete_coverage = (
+                    (args.with_osv and report["osv_scanner"]["status"] != "completed")
+                    or (args.with_trivy and report["trivy"]["status"] != "completed")
+                    or (args.with_gitleaks and report["gitleaks"]["status"] != "completed")
+                    or (args.with_scorecard and report["scorecard"]["status"] != "completed")
+                )
+                if report["findings"] or report["summary"]["known_dependency_advisories"] or incomplete_coverage:
                     return 1
             else:
                 rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
