@@ -1,56 +1,69 @@
 """Command-line interface for AgentEval Lab."""
-
 import argparse
 import json
 import sys
 from pathlib import Path
 
 from .evaluator import EvaluationInputError, compare_runs, load_jsonl
+from .security import scan_repository
 
 
 def _parser():
     parser = argparse.ArgumentParser(
         prog="agent-eval",
-        description="Compare two JSONL agent runs and identify behavioral regressions.",
+        description="Evaluate AI-agent traces and assess open-source repository risk.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     compare = subparsers.add_parser("compare", help="compare baseline and candidate JSONL files")
-    compare.add_argument("baseline", help="baseline JSONL file")
-    compare.add_argument("candidate", help="candidate JSONL file")
-    compare.add_argument("--output", "-o", help="write the JSON report to this path")
-    compare.add_argument("--fail-on-regression", action="store_true",
-                         help="exit with status 1 when regressions or removed cases are found")
+    compare.add_argument("baseline")
+    compare.add_argument("candidate")
+    compare.add_argument("--output", "-o")
+    compare.add_argument("--fail-on-regression", action="store_true")
+    scan = subparsers.add_parser("scan", help="read-only heuristic security scan of a local repository")
+    scan.add_argument("path", help="local source directory; project code is never executed")
+    scan.add_argument("--output", "-o", help="write JSON report to this path")
+    scan.add_argument("--with-osv", action="store_true",
+                      help="invoke installed osv-scanner for known dependency advisories")
+    scan.add_argument("--fail-on", choices=("any", "critical", "high", "medium", "low"), default=None,
+                      help="exit 1 when findings at this severity or above are present")
     return parser
+
+
+def _write_report(report, output):
+    rendered = json.dumps(report, indent=2, sort_keys=True)
+    if output:
+        Path(output).write_text(rendered + "\n", encoding="utf-8")
+        print("Wrote report to {}".format(output))
+    else:
+        print(rendered)
 
 
 def main(argv=None):
     args = _parser().parse_args(argv)
+    if args.command == "scan":
+        try:
+            report = scan_repository(args.path, with_osv=args.with_osv)
+            _write_report(report, args.output)
+        except (ValueError, OSError) as exc:
+            print("error: {}".format(exc), file=sys.stderr)
+            return 2
+        if args.fail_on:
+            if args.fail_on == "any":
+                if report["findings"] or report["summary"]["known_dependency_advisories"]:
+                    return 1
+            else:
+                rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+                threshold = rank[args.fail_on]
+                if any(rank[item["severity"]] >= threshold for item in report["findings"]):
+                    return 1
+        return 0
     try:
         report = compare_runs(load_jsonl(args.baseline), load_jsonl(args.candidate))
-    except EvaluationInputError as exc:
+        _write_report(report, args.output)
+    except (EvaluationInputError, OSError) as exc:
         print("error: {}".format(exc), file=sys.stderr)
         return 2
-
-    rendered = json.dumps(report, indent=2, sort_keys=True)
-    if args.output:
-        try:
-            Path(args.output).write_text(rendered + "\n", encoding="utf-8")
-        except OSError as exc:
-            print("error: cannot write report: {}".format(exc), file=sys.stderr)
-            return 2
-        print("Wrote report to {}".format(args.output))
-    else:
-        print(rendered)
-
-    summary = report["summary"]
-    print(
-        "Compared {baseline_cases} baseline and {candidate_cases} candidate cases: "
-        "{regressions} regressions, {improvements} improvements, {unverified} unverified.".format(
-            **summary
-        ),
-        file=sys.stderr,
-    )
-    if args.fail_on_regression and summary["regressions"]:
+    if args.fail_on_regression and report["summary"]["regressions"]:
         return 1
     return 0
 

@@ -1,18 +1,9 @@
 # AgentEval Lab
 
-A dependency-free command-line tool for comparing AI agent runs and catching behavioral regressions.
+AgentEval Lab is an open-source evaluation and repository-risk toolkit. It has two commands:
 
-It reads exported JSONL traces. It does not call a model, require an API key, or send trace data anywhere.
-
-## Why?
-
-An agent can become faster or cheaper while quietly getting worse at following instructions or calling tools. AgentEval Lab compares a baseline run with a candidate run and reports:
-
-- expected-output mismatches;
-- expected tool-call mismatches;
-- regressions and improvements between versions;
-- added and removed test cases;
-- latency and token deltas when measurements are present.
+- `agent-eval compare`: compare AI-agent traces and detect behavioral regressions.
+- `agent-eval scan`: perform a read-only, heuristic security review of a local open-source repository.
 
 ## Quick start
 
@@ -21,87 +12,46 @@ Requires Python 3.9 or newer.
 ```bash
 python -m pip install -e .
 agent-eval compare examples/baseline.jsonl examples/candidate.jsonl
+agent-eval scan ./path-to-repository --output security-report.json
 ```
 
-Write a machine-readable report:
+Optional known-vulnerability scan using Google's OSV-Scanner (must be installed separately):
 
 ```bash
-agent-eval compare examples/baseline.jsonl examples/candidate.jsonl --output report.json
+agent-eval scan ./path-to-repository --with-osv --output security-report.json
 ```
 
-Use in CI and fail when a previously passing case regresses:
+The scanner does not install dependencies, import project modules, run setup scripts, execute build steps, or send repository contents to a service. With `--with-osv`, it invokes the locally installed `osv-scanner` binary in read-only source-scan mode; that tool may access its vulnerability database over the network.
+
+## What the repository scanner checks
+
+- Potentially exposed credentials and private keys. Credential values are redacted from reports.
+- Suspicious code patterns such as download-and-execute shell pipelines, dynamic execution, shell-enabled subprocesses, and access to common credential stores.
+- GitHub Actions workflow risks, including privileged `pull_request_target` triggers, broad write permissions, and mutable action tags.
+- Prebuilt executable artifacts and symbolic links.
+- Presence of common dependency manifests, with optional OSV-Scanner integration for known advisories.
+
+Findings include a rule ID, severity, confidence, file path, line number, short evidence and explanation. Use `--fail-on high` in automation to fail on high or critical static findings, or `--fail-on any` to fail when any finding or known dependency advisory is reported.
+
+## Important limitations
+
+This is a first-pass static assessment, not a malware sandbox, formal audit, or guarantee of safety. Static patterns can produce false positives and miss obfuscated, encrypted, staged, runtime-only or context-dependent behavior. It does not yet inspect full Git history, resolve every ecosystem's transitive dependency graph itself, verify release signatures/provenance, observe network behavior, or execute code in an isolated sandbox.
+
+A result of `no_high_confidence_findings` means only that this scanner did not identify high-confidence issues in the inspected files. It does **not** mean the repository is safe. For high-risk adoption, combine this report with independent review, pinned source revisions, SBOM generation, dependency scanning, provenance verification and sandboxed execution.
+
+## AI-agent trace comparison
+
+The `compare` command reads JSONL traces and checks expected outputs and ordered tool calls, then reports regressions, improvements, latency and token deltas. It does not execute agents or infer semantic correctness.
 
 ```bash
-agent-eval compare baseline.jsonl candidate.jsonl --fail-on-regression
+agent-eval compare baseline.jsonl candidate.jsonl --output report.json --fail-on-regression
 ```
-
-Exit codes: `0` comparison completed, `1` regression found when the flag is enabled, and `2` invalid input or file error.
-
-## JSONL format
-
-Each non-empty line is one JSON object. Every record needs a unique, non-empty `case_id`.
-
-Smallest useful record:
-
-```json
-{"case_id":"greeting","output":"Hello!"}
-```
-
-Add assertions and optional measurements:
-
-```json
-{
-  "case_id": "order-status",
-  "input": "Where is order 123?",
-  "expected_output": "I can look up order 123 for you.",
-  "output": "I can look up order 123 for you.",
-  "expected_tool_calls": ["lookup_order"],
-  "tool_calls": ["lookup_order"],
-  "latency_ms": 610,
-  "usage": {"total_tokens": 156}
-}
-```
-
-| Field | Required | Meaning |
-|---|---:|---|
-| `case_id` | Yes | Stable identifier used to match cases |
-| `input` | No | Original test input |
-| `output` | No | Actual agent output |
-| `expected_output` | No | Exact expected-output assertion |
-| `tool_calls` | No | Actual ordered list of tool names |
-| `expected_tool_calls` | No | Exact expected ordered list |
-| `latency_ms` | No | End-to-end latency in milliseconds |
-| `total_tokens` | No | Total tokens; alternatively use `usage.total_tokens` |
-
-A case without output or tool-call assertions is marked **unverified**, not passed. Output matching is exact in v0.1.0. Normalize text before export if your evaluation requires semantic similarity.
-
-## Report semantics
-
-- **regression**: baseline passed and candidate failed.
-- **improved**: baseline failed and candidate passed.
-- **failing**: candidate failed, but baseline was not passing.
-- **passing**: candidate passed its assertions.
-- **unverified**: neither run provides assertions.
-- **added**: case exists only in candidate.
-- **removed**: case existed in baseline but is absent from candidate; treated as a regression for CI.
-
-Latency and token deltas are candidate minus baseline. Negative values indicate lower usage or latency. Pass rate excludes unverified, added, and removed cases.
 
 ## Development
-
-Run tests with the Python standard library:
 
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
-
-## Scope and limitations
-
-This is a deterministic trace-comparison utility, not an LLM-as-a-judge system. It does not execute agents, infer semantic correctness, or guarantee that a passing trace is safe. Keep secrets and personal data out of exported traces.
-
-## Contributing
-
-Issues and pull requests are welcome. Include tests for behavior changes and keep the core package dependency-free.
 
 ## License
 

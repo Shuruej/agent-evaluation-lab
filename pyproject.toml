@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agent-eval-lab"
 version = "0.1.0"
-description = "A dependency-free CLI for comparing AI agent runs and catching regressions."
+description = "Open-source AI-agent evaluation and repository security assessment toolkit."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { file = "LICENSE" }
 authors = [{ name = "AgentEval Lab contributors" }]
-keywords = ["agents", "evaluation", "llm", "testing", "regression"]
+keywords = ["agents", "evaluation", "llm", "testing", "security", "supply-chain", "repository-audit"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",
