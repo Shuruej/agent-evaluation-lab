@@ -35,7 +35,7 @@ def _parser():
     sandbox.add_argument("--image", required=True, help="pre-pulled container image pinned by sha256 digest")
     sandbox.add_argument("--timeout", type=int, default=30, help="execution timeout in seconds (1-300)")
     sandbox.add_argument("--output", "-o", help="write JSON behavior report to this path")
-    sandbox.add_argument("command", nargs=argparse.REMAINDER,
+    sandbox.add_argument("sandbox_argv", nargs=argparse.REMAINDER,
                          help="command and arguments after --; never interpreted by a shell")
     return parser
 
@@ -52,7 +52,7 @@ def _write_report(report, output):
 def main(argv=None):
     args = _parser().parse_args(argv)
     if args.command == "sandbox":
-        command = args.command
+        command = args.sandbox_argv
         if command and command[0] == "--":
             command = command[1:]
         try:
