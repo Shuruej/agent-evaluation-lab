@@ -126,10 +126,12 @@ def _scan_gitleaks(base: Path) -> Dict[str, Any]:
                 if not isinstance(line, int):
                     line = 0
                 description = str(item.get("Description") or "Potential secret detected by Gitleaks.")
+                nonproduction = _is_nonproduction_path(path)
                 findings.append(_finding(
-                    "gitleaks:" + rule, "high", path, line,
+                    "gitleaks:" + rule, "medium" if nonproduction else "high", path, line,
                     "Secret pattern detected; credential value withheld.",
-                    description, "high",
+                    description + (" Match is in test, documentation, or fixture data; review context." if nonproduction else ""),
+                    "low" if nonproduction else "high",
                 ))
             state.update(status="completed", finding_count=len(findings))
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
@@ -311,10 +313,21 @@ def _scan_scorecard(base: Path) -> Dict[str, Any]:
                 continue
             name = str(item.get("name") or "unnamed-check")
             reason = str(item.get("reason") or "OpenSSF Scorecard check returned a low score.")
+            check_risk = {
+                "branch-protection": "high", "binary-artifacts": "high",
+                "signed-releases": "high", "token-permissions": "high",
+                "vulnerabilities": "high", "dangerous-workflow": "high",
+                "pinned-dependencies": "high", "code-review": "medium",
+                "security-policy": "medium", "sast": "medium",
+                "dependency-update-tool": "medium", "packaging": "medium",
+                "ci-tests": "low", "cii-best-practices": "low",
+                "contributors": "low", "fuzzing": "low",
+                "maintained": "low", "license": "low",
+            }.get(name.lower(), "medium")
             if value <= 3:
-                severity = "high"
+                severity = check_risk
             elif value <= 6:
-                severity = "medium"
+                severity = "medium" if check_risk in {"high", "medium"} else "low"
             else:
                 severity = "low"
             details = item.get("details")
