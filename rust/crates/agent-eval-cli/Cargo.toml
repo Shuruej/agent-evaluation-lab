@@ -1,0 +1,16 @@
+[package]
+name = "agent-eval-cli"
+version = "0.1.0"
+description = "Rust command-line entry point for AgentEval Lab"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "agent-eval-rs"
+path = "src/main.rs"
+
+[dependencies]
+agent-eval-core = { path = "../agent-eval-core" }
+clap.workspace = true
+serde_json.workspace = true
