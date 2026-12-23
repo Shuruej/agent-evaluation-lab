@@ -103,14 +103,14 @@ class CompareRunsTests(unittest.TestCase):
     def test_load_jsonl_rejects_non_standard_json_numbers(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "runs.jsonl"
-            path.write_text('{"case_id":"bad","latency_ms":NaN}\\n', encoding="utf-8")
+            path.write_text('{"case_id":"bad","latency_ms":NaN}\n', encoding="utf-8")
             with self.assertRaises(EvaluationInputError):
                 load_jsonl(str(path))
 
     def test_load_jsonl_rejects_invalid_utf8(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "runs.jsonl"
-            path.write_bytes(b'{"case_id":"ok"}\\n\\xff')
+            path.write_bytes(b'{"case_id":"ok"}\n\xff')
             with self.assertRaises(EvaluationInputError):
                 load_jsonl(str(path))
 
@@ -164,7 +164,7 @@ class CompareRunsTests(unittest.TestCase):
     def test_empty_trace_files_are_valid(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "empty.jsonl"
-            path.write_text("\\n  \\n", encoding="utf-8")
+            path.write_text("\n  \n", encoding="utf-8")
             self.assertEqual(load_jsonl(str(path)), [])
 
 
@@ -187,10 +187,10 @@ class CompareRunsTests(unittest.TestCase):
             candidate = Path(directory) / "candidate.jsonl"
             baseline.write_text(json.dumps({
                 "case_id": "one", "expected_output": "ok", "output": "ok"
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             candidate.write_text(json.dumps({
                 "case_id": "one", "expected_output": "ok", "output": "broken"
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             self.assertEqual(main([
                 "compare", str(baseline), str(candidate), "--fail-on-regression"
             ]), 1)
