@@ -1,4 +1,7 @@
-use agent_eval_core::{scan_repository, AssessmentReport, ScanConfig, REPORT_SCHEMA_VERSION};
+use agent_eval_core::{
+    scan_dependencies, scan_repository, AssessmentReport, DependencyScanConfig, ScanConfig,
+    REPORT_SCHEMA_VERSION,
+};
 use clap::{Parser, Subcommand};
 use std::{fs, path::PathBuf, process::ExitCode};
 
@@ -36,6 +39,38 @@ enum Command {
         #[arg(long, default_value_t = 1_048_576)]
         max_file_bytes: u64,
     },
+    /// Inventory supported lockfiles and query OSV.dev for known vulnerable versions.
+    ScanDependencies {
+        /// Repository directory to inspect.
+        path: PathBuf,
+        /// Write the full JSON assessment report to this path instead of stdout.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Maximum size of an individual lockfile in bytes.
+        #[arg(long, default_value_t = 16_777_216)]
+        max_lockfile_bytes: u64,
+        /// HTTP timeout for each OSV request, in seconds.
+        #[arg(long, default_value_t = 20)]
+        timeout_seconds: u64,
+    },
+}
+
+fn write_report(report: &AssessmentReport, output: Option<PathBuf>) -> Result<(), String> {
+    report.validate()?;
+    let json = serde_json::to_string_pretty(report)
+        .map_err(|error| format!("cannot serialize report: {error}"))?;
+    if let Some(output_path) = output {
+        fs::write(&output_path, json)
+            .map_err(|error| format!("cannot write {}: {error}", output_path.display()))?;
+        println!(
+            "scan complete: {} finding(s); report written to {}",
+            report.findings.len(),
+            output_path.display()
+        );
+    } else {
+        println!("{json}");
+    }
+    Ok(())
 }
 
 fn run() -> Result<(), String> {
@@ -72,21 +107,29 @@ fn run() -> Result<(), String> {
                 },
             )
             .map_err(|error| error.to_string())?;
-            report.validate()?;
-            let json = serde_json::to_string_pretty(&report)
-                .map_err(|error| format!("cannot serialize report: {error}"))?;
-
-            if let Some(output_path) = output {
-                fs::write(&output_path, json)
-                    .map_err(|error| format!("cannot write {}: {error}", output_path.display()))?;
-                println!(
-                    "scan complete: {} finding(s); report written to {}",
-                    report.findings.len(),
-                    output_path.display()
+            write_report(&report, output)?;
+        }
+        Command::ScanDependencies {
+            path,
+            output,
+            max_lockfile_bytes,
+            timeout_seconds,
+        } => {
+            if max_lockfile_bytes == 0 || timeout_seconds == 0 {
+                return Err(
+                    "--max-lockfile-bytes and --timeout-seconds must be greater than zero"
+                        .to_owned(),
                 );
-            } else {
-                println!("{json}");
             }
+            let report = scan_dependencies(
+                &path,
+                &DependencyScanConfig {
+                    max_lockfile_bytes,
+                    request_timeout: std::time::Duration::from_secs(timeout_seconds),
+                },
+            )
+            .map_err(|error| error.to_string())?;
+            write_report(&report, output)?;
         }
     }
 
