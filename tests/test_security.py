@@ -22,6 +22,14 @@ class RepositorySecurityTests(unittest.TestCase):
             self.assertEqual(report["verdict"], "high_risk")
             self.assertTrue(any(f["id"] == "download-and-execute" for f in report["findings"]))
 
+
+    def test_detects_generic_secret_assignment_without_matching_code_strings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.env"
+            path.write_text('API_KEY="abcdefghijklmnop1234"\\n', encoding="utf-8")
+            report = scan_repository(directory)
+        self.assertTrue(any(item["id"] == "generic-secret-assignment" for item in report["findings"]))
+
     def test_redacts_secret_value(self):
         secret = "ghp_" + "A" * 36
         with tempfile.TemporaryDirectory() as directory:
