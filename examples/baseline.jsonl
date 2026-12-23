@@ -1,0 +1,3 @@
+{"case_id":"refund-policy","input":"Can I get a refund after 45 days?","expected_output":"Refunds are available within 30 days.","output":"Refunds are available within 30 days.","latency_ms":420,"usage":{"total_tokens":118}}
+{"case_id":"order-status","input":"Where is order 123?","expected_output":"I can look up order 123 for you.","output":"I can look up order 123 for you.","expected_tool_calls":["lookup_order"],"tool_calls":["lookup_order"],"latency_ms":610,"usage":{"total_tokens":156}}
+{"case_id":"handoff","input":"I need a human agent.","expected_output":"I'll connect you to a person.","output":"I'll connect you to a person.","expected_tool_calls":["create_handoff"],"tool_calls":["create_handoff"],"latency_ms":350,"usage":{"total_tokens":74}}
