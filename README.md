@@ -19,13 +19,14 @@ Optional known-vulnerability scan using Google's OSV-Scanner (must be installed 
 
 ```bash
 agent-eval scan ./path-to-repository --with-osv --output security-report.json
-agent-eval scan ./path-to-repository --with-trivy --with-gitleaks --output deep-report.json
+agent-eval scan ./path-to-repository --with-trivy --with-gitleaks --with-scorecard --output deep-report.json
 ```
 
 Optional integrations (install separately):
 - **OSV-Scanner** checks supported dependency manifests and lockfiles against known vulnerability advisories.
 - **Trivy** checks dependencies, secrets, infrastructure misconfigurations and licenses.
 - **Gitleaks** scans the working tree or Git history for exposed credentials. The scanner never includes secret values in its report.
+- **OpenSSF Scorecard** evaluates the GitHub repository's security posture, including supply-chain and maintainer practices. It needs a GitHub origin in the local clone; setting `GITHUB_AUTH_TOKEN` helps avoid API rate limits.
 
 The scanner does not install dependencies, import project modules, run setup scripts, or execute build steps. The optional scanners are invoked as separate local binaries. OSV-Scanner and Trivy may update/query vulnerability databases over the network; Gitleaks inspects local files and Git history. Review each tool's own data-handling documentation before scanning sensitive repositories.
 
@@ -38,6 +39,7 @@ The scanner does not install dependencies, import project modules, run setup scr
 - Presence of common dependency manifests, with optional OSV-Scanner integration for known advisories.
 - Optional Trivy integration for vulnerabilities, secrets, infrastructure misconfigurations and license findings.
 - Optional Gitleaks integration for secrets in the working tree and Git history. Secret values are withheld from AgentEval Lab reports.
+- Optional OpenSSF Scorecard integration for repository-level security posture checks.
 
 Findings include a rule ID, severity, confidence, file path, line number, short evidence and explanation. Use `--fail-on high` in automation to fail on high or critical static findings, or `--fail-on any` to fail when any finding or known dependency advisory is reported.
 

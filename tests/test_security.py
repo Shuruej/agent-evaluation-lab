@@ -186,6 +186,35 @@ class RepositorySecurityTests(unittest.TestCase):
         self.assertTrue(any(item["id"] == "trivy:vulnerability:CVE-2099-1234" for item in result["findings"]))
         self.assertEqual(result["verdict"], "high_risk")
 
+
+    def test_scorecard_checks_are_normalized_from_github_origin(self):
+        payload = {
+            "repo": {"name": "github.com/example/project"},
+            "scorecard": {"score": 7.4},
+            "checks": [
+                {"name": "Branch-Protection", "score": 0, "reason": "Branch protection is not enabled."},
+                {"name": "CI-Tests", "score": 8, "reason": "CI tests are present."},
+            ],
+        }
+        completed = subprocess.CompletedProcess(
+            args=["scorecard"], returncode=0, stdout=json.dumps(payload), stderr=""
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            git_dir = Path(directory) / ".git"
+            git_dir.mkdir()
+            config_lines = [
+                '[remote "origin"]',
+                '    url = https://github.com/example/project.git',
+                '',
+            ]
+            (git_dir / "config").write_text("\n".join(config_lines), encoding="utf-8")
+            with patch("agent_eval_lab.security.shutil.which", return_value="/usr/bin/scorecard"):
+                with patch("agent_eval_lab.security.subprocess.run", return_value=completed):
+                    report = scan_repository(directory, with_scorecard=True)
+        self.assertEqual(report["scorecard"]["repository"], "github.com/example/project")
+        self.assertEqual(report["scorecard"]["overall_score"], 7.4)
+        self.assertTrue(any(item["id"] == "scorecard:branch-protection" and item["severity"] == "high" for item in report["findings"]))
+
     def test_invalid_target_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
