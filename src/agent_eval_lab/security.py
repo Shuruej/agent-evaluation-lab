@@ -51,6 +51,34 @@ def _finding(rule: str, severity: str, path: str, line: int, evidence: str,
     }
 
 
+def _extract_osv_advisories(report: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Normalize the stable package/vulnerability portion of OSV-Scanner JSON."""
+    advisories: List[Dict[str, Any]] = []
+    for result in report.get("results", []):
+        if not isinstance(result, dict):
+            continue
+        source = result.get("source", {})
+        source_path = source.get("path") if isinstance(source, dict) else None
+        for package_result in result.get("packages", []):
+            if not isinstance(package_result, dict):
+                continue
+            package = package_result.get("package", {})
+            if not isinstance(package, dict):
+                continue
+            for vulnerability in package_result.get("vulnerabilities", []):
+                if not isinstance(vulnerability, dict):
+                    continue
+                advisories.append({
+                    "id": vulnerability.get("id"),
+                    "aliases": vulnerability.get("aliases", []),
+                    "package": package.get("name"),
+                    "version": package.get("version"),
+                    "ecosystem": package.get("ecosystem"),
+                    "source": source_path,
+                })
+    return advisories
+
+
 def scan_repository(root: str, with_osv: bool = False) -> Dict[str, Any]:
     """Scan a local source tree without executing project code."""
     base = Path(root).resolve()
@@ -138,7 +166,7 @@ def scan_repository(root: str, with_osv: bool = False) -> Dict[str, Any]:
             except (OSError, subprocess.TimeoutExpired) as exc:
                 osv.update(status="error", message=str(exc))
 
-    rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+    advisories = _extract_osv_advisories(osv.get("report", {})) if isinstance(osv.get("report"), dict) else []\n    osv["vulnerability_count"] = len(advisories)\n    osv["advisories"] = advisories\n\n    rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
     findings.sort(key=lambda item: (-rank[item["severity"]], item["path"], item["line"], item["id"]))
     counts = {level: sum(1 for item in findings if item["severity"] == level)
               for level in ("critical", "high", "medium", "low")}
@@ -156,7 +184,7 @@ def scan_repository(root: str, with_osv: bool = False) -> Dict[str, Any]:
         "summary": {
             "files_scanned": files_scanned, "skipped_large_files": skipped_large,
             "dependency_manifests": sorted(set(manifest_paths)), "findings": counts,
-            "total_findings": len(findings),
+            "total_findings": len(findings), "known_dependency_advisories": len(advisories),
         },
         "checks": {
             "source_review": "heuristic_static_patterns",
