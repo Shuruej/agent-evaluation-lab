@@ -33,5 +33,13 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Run tests
         run: cargo test --workspace
+      - name: Smoke-test Rust CLI
+        run: |
+          set -euo pipefail
+          cargo run --quiet -p agent-eval-cli -- schema-version
+          report="$(mktemp)"
+          trap 'rm -f "$report"' EXIT
+          cargo run --quiet -p agent-eval-cli -- scan rust --output "$report" --max-files 1000
+          cargo run --quiet -p agent-eval-cli -- validate-report "$report"
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
