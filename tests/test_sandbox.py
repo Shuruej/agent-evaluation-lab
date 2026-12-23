@@ -39,10 +39,10 @@ class SandboxPolicyTests(unittest.TestCase):
     def test_cli_keeps_sandbox_arguments_separate_from_subcommand(self):
         args = _parser().parse_args([
             "sandbox", ".", "--image", "python@sha256:" + "a" * 64,
-            "--", "python", "-V",
+            "--command-json", '["python", "-V"]',
         ])
         self.assertEqual(args.command, "sandbox")
-        self.assertEqual(args.sandbox_argv, ["--", "python", "-V"])
+        self.assertEqual(args.sandbox_command_json, '["python", "-V"]')
 
     @patch("agent_eval_lab.sandbox._bounded_process")
     @patch("agent_eval_lab.sandbox.subprocess.run")
