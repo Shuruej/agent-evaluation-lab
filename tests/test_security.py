@@ -26,7 +26,9 @@ class RepositorySecurityTests(unittest.TestCase):
     def test_detects_generic_secret_assignment_without_matching_code_strings(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.env"
-            path.write_text('API_KEY="abcdefghijklmnop1234"\\n', encoding="utf-8")
+            key_name = "API_" + "KEY"
+            secret_value = "a" * 24
+            path.write_text(key_name + "=" + chr(34) + secret_value + chr(34) + chr(10), encoding="utf-8")
             report = scan_repository(directory)
         self.assertTrue(any(item["id"] == "generic-secret-assignment" for item in report["findings"]))
 
@@ -194,6 +196,7 @@ class RepositorySecurityTests(unittest.TestCase):
             "checks": [
                 {"name": "Branch-Protection", "score": 0, "reason": "Branch protection is not enabled."},
                 {"name": "CI-Tests", "score": 8, "reason": "CI tests are present."},
+                {"name": "Maintained", "score": 0, "reason": "Repository is new."},
             ],
         }
         completed = subprocess.CompletedProcess(
@@ -214,6 +217,26 @@ class RepositorySecurityTests(unittest.TestCase):
         self.assertEqual(report["scorecard"]["repository"], "github.com/example/project")
         self.assertEqual(report["scorecard"]["overall_score"], 7.4)
         self.assertTrue(any(item["id"] == "scorecard:branch-protection" and item["severity"] == "high" for item in report["findings"]))
+        self.assertTrue(any(item["id"] == "scorecard:maintained" and item["severity"] == "low" for item in report["findings"]))
+
+
+    def test_gitleaks_findings_in_test_fixtures_are_downgraded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = [{
+                "RuleID": "generic-api-key", "File": "tests/fixtures/sample.env",
+                "StartLine": 2, "Description": "Example credential in test data",
+                "Secret": "never-render-this",
+            }]
+            def fake_run(command, **kwargs):
+                report_path = command[command.index("--report-path") + 1]
+                Path(report_path).write_text(json.dumps(report), encoding="utf-8")
+                return subprocess.CompletedProcess(command, 1, stdout="", stderr="")
+            with patch("agent_eval_lab.security.shutil.which", return_value="/usr/bin/gitleaks"):
+                with patch("agent_eval_lab.security.subprocess.run", side_effect=fake_run):
+                    result = scan_repository(directory, with_gitleaks=True)
+        finding = next(item for item in result["findings"] if item["id"] == "gitleaks:generic-api-key")
+        self.assertEqual(finding["severity"], "medium")
+        self.assertEqual(finding["confidence"], "low")
 
     def test_invalid_target_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
