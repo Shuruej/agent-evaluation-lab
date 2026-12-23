@@ -20,7 +20,7 @@ SECRET_PATTERNS = [
     ("private-key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"), "critical"),
     ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "high"),
     ("github-token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"), "high"),
-    ("generic-secret-assignment", re.compile(r"(?i)\b(?:api[_-]?key|secret|access[_-]?token|password)\b\s*[:=]\s*['\"][^'\"]{12,}['\"]"), "medium"),
+    ("generic-secret-assignment", re.compile(r"""(?i)^\s*(?:export\s+)?["']?(?:[A-Z0-9_]*api[_-]?key[A-Z0-9_]*|[A-Z0-9_]*secret[A-Z0-9_]*|[A-Z0-9_]*access[_-]?token[A-Z0-9_]*|[A-Z0-9_]*password[A-Z0-9_]*)["']?\s*[:=]\s*['"][^'"]{12,}['"]"""), "medium"),
 ]
 SUSPICIOUS_PATTERNS = [
     ("download-and-execute", re.compile(r"(?i)(?:curl|wget)[^\n|]{0,240}\|\s*(?:ba)?sh\b"), "critical",
