@@ -43,8 +43,8 @@ Example (replace the digest with the verified digest of an image already pulled 
 ```bash
 agent-eval sandbox ./target-repository \
   --image python@sha256:<64-hex-digest> \
-  --timeout 30 --output behavior-report.json -- \
-  python -I -c "print('sandbox smoke test')"
+  --timeout 30 --output behavior-report.json \
+  --command-json '["python","-V"]'
 ```
 
 The runner disables networking, mounts the target read-only, uses a read-only container root filesystem, drops Linux capabilities, enables no-new-privileges, and applies memory, CPU, PID, temporary-filesystem, timeout and output limits. It refuses to run if Docker rootless mode cannot be confirmed. The image must be pre-pulled; the runner will not fetch images.
