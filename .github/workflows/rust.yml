@@ -38,8 +38,11 @@ jobs:
           set -euo pipefail
           cargo run --quiet -p agent-eval-cli -- schema-version
           report="$(mktemp)"
-          trap 'rm -f "$report"' EXIT
+          deps_report="$(mktemp)"
+          trap 'rm -f "$report" "$deps_report"' EXIT
           cargo run --quiet -p agent-eval-cli -- scan rust --output "$report" --max-files 1000
           cargo run --quiet -p agent-eval-cli -- validate-report "$report"
+          cargo run --quiet -p agent-eval-cli -- scan-dependencies rust --output "$deps_report"
+          cargo run --quiet -p agent-eval-cli -- validate-report "$deps_report"
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
