@@ -1,4 +1,6 @@
 import json
+from contextlib import redirect_stdout
+from io import StringIO
 import subprocess
 import tempfile
 import unittest
@@ -6,6 +8,7 @@ from unittest.mock import patch
 from pathlib import Path
 
 from agent_eval_lab.security import scan_repository
+from agent_eval_lab.cli import main as cli_main
 
 
 class RepositorySecurityTests(unittest.TestCase):
@@ -237,6 +240,16 @@ class RepositorySecurityTests(unittest.TestCase):
         finding = next(item for item in result["findings"] if item["id"] == "gitleaks:generic-api-key")
         self.assertEqual(finding["severity"], "medium")
         self.assertEqual(finding["confidence"], "low")
+
+
+    def test_fail_on_any_rejects_unavailable_requested_engine(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("agent_eval_lab.security.shutil.which", return_value=None):
+                with redirect_stdout(StringIO()):
+                    exit_code = cli_main([
+                        "scan", directory, "--with-trivy", "--fail-on", "any"
+                    ])
+        self.assertEqual(exit_code, 1)
 
     def test_invalid_target_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
