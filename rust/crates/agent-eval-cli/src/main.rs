@@ -1,6 +1,4 @@
-use agent_eval_core::{
-    scan_repository, AssessmentReport, ScanConfig, REPORT_SCHEMA_VERSION,
-};
+use agent_eval_core::{scan_repository, AssessmentReport, ScanConfig, REPORT_SCHEMA_VERSION};
 use clap::{Parser, Subcommand};
 use std::{fs, path::PathBuf, process::ExitCode};
 
