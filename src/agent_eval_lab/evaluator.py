@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 
 class EvaluationInputError(ValueError):
     """Raised when an input trace is malformed or ambiguous."""
+
+
+def _reject_json_constant(value: str) -> None:
+    """Reject NaN and Infinity, which are not valid JSON values."""
+    raise ValueError("non-standard JSON constant {!r}".format(value))
 
 
 def load_jsonl(path: str) -> List[Dict[str, Any]]:
@@ -19,17 +25,18 @@ def load_jsonl(path: str) -> List[Dict[str, Any]]:
 
     try:
         lines = source.read_text(encoding="utf-8").splitlines()
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         raise EvaluationInputError("cannot read {}: {}".format(source, exc)) from exc
 
     for line_number, raw in enumerate(lines, start=1):
         if not raw.strip():
             continue
         try:
-            record = json.loads(raw)
-        except json.JSONDecodeError as exc:
+            record = json.loads(raw, parse_constant=_reject_json_constant)
+        except (ValueError, json.JSONDecodeError) as exc:
+            detail = exc.msg if isinstance(exc, json.JSONDecodeError) else str(exc)
             raise EvaluationInputError(
-                "{}:{}: invalid JSON: {}".format(source, line_number, exc.msg)
+                "{}:{}: invalid JSON: {}".format(source, line_number, detail)
             ) from exc
         if not isinstance(record, dict):
             raise EvaluationInputError(
@@ -39,6 +46,12 @@ def load_jsonl(path: str) -> List[Dict[str, Any]]:
         if not isinstance(case_id, str) or not case_id.strip():
             raise EvaluationInputError(
                 "{}:{}: case_id must be a non-empty string".format(source, line_number)
+            )
+        if case_id != case_id.strip():
+            raise EvaluationInputError(
+                "{}:{}: case_id must not have leading or trailing whitespace".format(
+                    source, line_number
+                )
             )
         if case_id in seen:
             raise EvaluationInputError(
@@ -58,7 +71,7 @@ def _index_records(records: Iterable[Dict[str, Any]], label: str) -> Dict[str, D
                 "{} record {} must be an object".format(label, position)
             )
         case_id = record.get("case_id")
-        if not isinstance(case_id, str) or not case_id.strip():
+        if not isinstance(case_id, str) or not case_id.strip() or case_id != case_id.strip():
             raise EvaluationInputError(
                 "{} record {} has an invalid case_id".format(label, position)
             )
@@ -66,6 +79,26 @@ def _index_records(records: Iterable[Dict[str, Any]], label: str) -> Dict[str, D
             raise EvaluationInputError(
                 "{} contains duplicate case_id {!r}".format(label, case_id)
             )
+        if "expected_tool_calls" in record:
+            expected = record["expected_tool_calls"]
+            if not isinstance(expected, list) or not all(
+                isinstance(item, str) for item in expected
+            ):
+                raise EvaluationInputError(
+                    "{} record {!r}: expected_tool_calls must be a list of strings".format(
+                        label, case_id
+                    )
+                )
+        if "tool_calls" in record:
+            actual = record["tool_calls"]
+            if not isinstance(actual, list) or not all(
+                isinstance(item, str) for item in actual
+            ):
+                raise EvaluationInputError(
+                    "{} record {!r}: tool_calls must be a list of strings".format(
+                        label, case_id
+                    )
+                )
         indexed[case_id] = record
     return indexed
 
@@ -89,7 +122,11 @@ def _check(record: Dict[str, Any]) -> Optional[bool]:
 def _number(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _latency(record: Dict[str, Any]) -> Optional[float]:
