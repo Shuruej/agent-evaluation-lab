@@ -153,7 +153,12 @@ fn query_batch_pages(
 
         let mut next_pending = Vec::new();
         for ((package, _), result) in pending.into_iter().zip(decoded.results) {
-            advisory_ids.extend(result.vulns.into_iter().map(|vulnerability| vulnerability.id));
+            advisory_ids.extend(
+                result
+                    .vulns
+                    .into_iter()
+                    .map(|vulnerability| vulnerability.id),
+            );
             if let Some(token) = result.next_page_token {
                 next_pending.push((package, Some(token)));
             }

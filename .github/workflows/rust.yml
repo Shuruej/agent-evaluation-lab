@@ -29,12 +29,6 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Format Rust sources for CI inspection
-        run: |
-          cargo fmt --all
-          echo SUPPLY_CHAIN_FORMAT_START
-          cat rust/crates/agent-eval-core/src/supply_chain.rs
-          echo SUPPLY_CHAIN_FORMAT_END
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run tests
