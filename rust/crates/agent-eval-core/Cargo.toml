@@ -8,6 +8,8 @@ rust-version.workspace = true
 
 [dependencies]
 serde.workspace = true
+ignore.workspace = true
+regex.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
