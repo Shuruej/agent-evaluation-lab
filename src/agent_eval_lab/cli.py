@@ -52,10 +52,10 @@ def _write_report(report, output):
 def main(argv=None):
     args = _parser().parse_args(argv)
     if args.command == "sandbox":
-        command = args.sandbox_argv
-        if command and command[0] == "--":
-            command = command[1:]
         try:
+            command = json.loads(args.sandbox_command_json)
+            if not isinstance(command, list) or not all(isinstance(item, str) for item in command):
+                raise SandboxError("--command-json must be a JSON array of strings")
             report = run_sandbox(args.path, args.image, command, timeout=args.timeout)
             _write_report(report, args.output)
         except (SandboxError, OSError) as exc:
