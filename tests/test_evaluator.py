@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_eval_lab.cli import main\nfrom agent_eval_lab.evaluator import EvaluationInputError, compare_runs, load_jsonl
+from agent_eval_lab.cli import main
+from agent_eval_lab.evaluator import EvaluationInputError, compare_runs, load_jsonl
 
 
 class CompareRunsTests(unittest.TestCase):
