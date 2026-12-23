@@ -88,7 +88,10 @@ jobs:
           chmod 0755 /usr/local/bin/osv-scanner
       - name: Run all installed security engines against this repository
         env:
-          GITHUB_AUTH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           agent-eval scan . --with-osv --with-trivy --with-gitleaks --with-scorecard --output /tmp/full-security-report.json
-          python -c "import json; r=json.load(open('/tmp/full-security-report.json')); required=['osv_scanner','trivy','gitleaks','scorecard']; print(json.dumps({k:r[k] for k in required})); assert r['trivy']['status']=='completed'; assert r['gitleaks']['status']=='completed'; assert r['scorecard']['status']=='completed'; assert r['osv_scanner']['status'] in ('completed','no_packages_detected')"
+          curl -fsS -H "Authorization: Bearer $GITHUB_AUTH_TOKEN" https://api.github.com/rate_limit >/dev/null
+          python -c "import json; r=json.load(open('/tmp/full-security-report.json')); required=['osv_scanner','trivy','gitleaks','scorecard']; print(json.dumps({k:r[k] for k in required})); print(json.dumps(r['findings'])); assert r['trivy']['status']=='completed'; assert r['gitleaks']['status']=='completed'; assert r['scorecard']['status']=='completed'; assert r['osv_scanner']['status'] in ('completed','no_packages_detected')"
