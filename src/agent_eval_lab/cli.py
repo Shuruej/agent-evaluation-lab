@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .evaluator import EvaluationInputError, compare_runs, load_jsonl
 from .security import scan_repository
+from .sandbox import SandboxError, run_sandbox
 
 
 def _parser():
@@ -29,6 +30,13 @@ def _parser():
     scan.add_argument("--with-scorecard", action="store_true", help="invoke installed OpenSSF Scorecard for GitHub repository security posture")
     scan.add_argument("--fail-on", choices=("any", "critical", "high", "medium", "low"), default=None,
                       help="exit 1 when findings at this severity or above are present")
+    sandbox = subparsers.add_parser("sandbox", help="explicitly execute a command in a restrictive rootless Docker container")
+    sandbox.add_argument("path", help="repository directory to mount read-only")
+    sandbox.add_argument("--image", required=True, help="pre-pulled container image pinned by sha256 digest")
+    sandbox.add_argument("--timeout", type=int, default=30, help="execution timeout in seconds (1-300)")
+    sandbox.add_argument("--output", "-o", help="write JSON behavior report to this path")
+    sandbox.add_argument("command", nargs=argparse.REMAINDER,
+                         help="command and arguments after --; never interpreted by a shell")
     return parser
 
 
@@ -43,6 +51,17 @@ def _write_report(report, output):
 
 def main(argv=None):
     args = _parser().parse_args(argv)
+    if args.command == "sandbox":
+        command = args.command
+        if command and command[0] == "--":
+            command = command[1:]
+        try:
+            report = run_sandbox(args.path, args.image, command, timeout=args.timeout)
+            _write_report(report, args.output)
+        except (SandboxError, OSError) as exc:
+            print("error: {}".format(exc), file=sys.stderr)
+            return 2
+        return 0 if report["status"] == "completed" else 1
     if args.command == "scan":
         try:
             report = scan_repository(args.path, with_osv=args.with_osv, with_trivy=args.with_trivy, with_gitleaks=args.with_gitleaks, with_scorecard=args.with_scorecard)
