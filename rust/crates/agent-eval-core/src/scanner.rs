@@ -6,7 +6,7 @@ use ignore::WalkBuilder;
 use regex::Regex;
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     sync::OnceLock,
     time::Instant,
 };
@@ -298,6 +298,7 @@ mod tests {
     use super::*;
     use std::{
         fs,
+        path::PathBuf,
         time::{SystemTime, UNIX_EPOCH},
     };
 
