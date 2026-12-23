@@ -3,7 +3,7 @@ use clap::{Parser, Subcommand};
 use std::{fs, path::PathBuf, process::ExitCode};
 
 #[derive(Debug, Parser)]
-#[command(name = "agent-eval-rs", version, about = "Rust security foundation for AgentEval Lab")]
+#[command(\n    name = "agent-eval-rs",\n    version,\n    about = "Rust security foundation for AgentEval Lab"\n)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
