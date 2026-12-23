@@ -53,6 +53,28 @@ class RepositorySecurityTests(unittest.TestCase):
             self.assertNotIn(secret, rendered)
             self.assertTrue(any(f["id"] == "github-token" for f in report["findings"]))
 
+
+    def test_workflow_comment_does_not_trigger_privileged_workflow_finding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workflow = Path(directory) / ".github" / "workflows"
+            workflow.mkdir(parents=True)
+            (workflow / "ci.yml").write_text(
+                "# pull_request_target is discussed here, not configured\\non: push\\n",
+                encoding="utf-8",
+            )
+            report = scan_repository(directory)
+        self.assertFalse(any(item["id"] == "workflow-pull-request-target" for item in report["findings"]))
+
+    def test_credential_path_in_documentation_is_not_high_severity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            docs = Path(directory) / "docs"
+            docs.mkdir()
+            (docs / "security.md").write_text("The /etc/shadow file stores password hashes.\\n", encoding="utf-8")
+            report = scan_repository(directory)
+        finding = next(item for item in report["findings"] if item["id"] == "credential-access")
+        self.assertEqual(finding["severity"], "medium")
+        self.assertEqual(finding["confidence"], "low")
+
     def test_detects_privileged_workflow_and_mutable_action(self):
         with tempfile.TemporaryDirectory() as directory:
             workflow = Path(directory) / ".github" / "workflows"
