@@ -66,6 +66,8 @@ struct BatchRequest<'a> {
 struct BatchQuery<'a> {
     package: PackageQuery<'a>,
     version: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page_token: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -84,11 +86,83 @@ struct BatchResponse {
 struct BatchResult {
     #[serde(default)]
     vulns: Vec<VulnerabilityId>,
+    #[serde(default)]
+    next_page_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct VulnerabilityId {
     id: String,
+}
+
+fn query_batch_pages(
+    client: &Client,
+    packages: &[Package],
+    advisory_ids: &mut BTreeSet<String>,
+    coverage: &mut Coverage,
+) -> Result<(), String> {
+    let mut pending: Vec<(Package, Option<String>)> = packages
+        .iter()
+        .cloned()
+        .map(|package| (package, None))
+        .collect();
+    let mut page_count = 0usize;
+
+    while !pending.is_empty() {
+        if page_count >= 1000 {
+            coverage.limitations.push(
+                "OSV querybatch pagination safety cap reached; remaining advisory pages were not fetched.".to_owned(),
+            );
+            break;
+        }
+
+        let request = BatchRequest {
+            queries: pending
+                .iter()
+                .map(|(package, page_token)| BatchQuery {
+                    package: PackageQuery {
+                        ecosystem: &package.ecosystem,
+                        name: &package.name,
+                    },
+                    version: &package.version,
+                    page_token: page_token.as_deref(),
+                })
+                .collect(),
+        };
+        let response = client
+            .post(OSV_BATCH_URL)
+            .json(&request)
+            .send()
+            .map_err(|error| format!("OSV querybatch request failed: {error}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "OSV querybatch returned HTTP {}",
+                response.status()
+            ));
+        }
+        let decoded: BatchResponse = response
+            .json()
+            .map_err(|error| format!("OSV querybatch response was invalid: {error}"))?;
+        if decoded.results.len() != pending.len() {
+            return Err(format!(
+                "OSV querybatch response count mismatch: expected {}, received {}.",
+                pending.len(),
+                decoded.results.len()
+            ));
+        }
+
+        let mut next_pending = Vec::new();
+        for ((package, _), result) in pending.into_iter().zip(decoded.results) {
+            advisory_ids.extend(result.vulns.into_iter().map(|vulnerability| vulnerability.id));
+            if let Some(token) = result.next_page_token {
+                next_pending.push((package, Some(token)));
+            }
+        }
+        pending = next_pending;
+        page_count += 1;
+    }
+
+    Ok(())
 }
 
 pub fn scan_dependencies(
@@ -131,8 +205,16 @@ pub fn scan_dependencies(
             }
             !matches!(
                 entry.file_name().to_string_lossy().as_ref(),
-                ".git" | "node_modules" | "vendor" | "target" | "dist" | "build"
-                    | ".venv" | "venv" | "__pycache__" | ".next"
+                ".git"
+                    | "node_modules"
+                    | "vendor"
+                    | "target"
+                    | "dist"
+                    | "build"
+                    | ".venv"
+                    | "venv"
+                    | "__pycache__"
+                    | ".next"
             )
         })
         .build();
@@ -142,7 +224,9 @@ pub fn scan_dependencies(
             Ok(entry) => entry,
             Err(error) => {
                 coverage.files_skipped += 1;
-                coverage.limitations.push(format!("Traversal issue: {error}"));
+                coverage
+                    .limitations
+                    .push(format!("Traversal issue: {error}"));
                 continue;
             }
         };
@@ -150,7 +234,10 @@ pub fn scan_dependencies(
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
-        let filename = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let filename = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         if filename != "Cargo.lock" && filename != "package-lock.json" {
             continue;
         }
@@ -159,7 +246,10 @@ pub fn scan_dependencies(
             Ok(metadata) => metadata,
             Err(error) => {
                 coverage.files_skipped += 1;
-                parse_errors.push(format!("{}: metadata unavailable: {error}", relative_path(&canonical_root, path)));
+                parse_errors.push(format!(
+                    "{}: metadata unavailable: {error}",
+                    relative_path(&canonical_root, path)
+                ));
                 continue;
             }
         };
@@ -176,7 +266,10 @@ pub fn scan_dependencies(
             Ok(content) => content,
             Err(error) => {
                 coverage.files_skipped += 1;
-                parse_errors.push(format!("{}: cannot read lockfile: {error}", relative_path(&canonical_root, path)));
+                parse_errors.push(format!(
+                    "{}: cannot read lockfile: {error}",
+                    relative_path(&canonical_root, path)
+                ));
                 continue;
             }
         };
@@ -220,7 +313,10 @@ pub fn scan_dependencies(
         report.engines.push(EngineStatus {
             engine: ENGINE_ID.to_owned(),
             status,
-            message: Some("No supported, resolved package versions were available for advisory lookup.".to_owned()),
+            message: Some(
+                "No supported, resolved package versions were available for advisory lookup."
+                    .to_owned(),
+            ),
             coverage,
             duration_ms: Some(elapsed_ms(started)),
         });
@@ -235,54 +331,18 @@ pub fn scan_dependencies(
         .timeout(config.request_timeout)
         .user_agent(concat!("agent-eval-lab/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(|error| DependencyScanError::Walk(format!("cannot initialize OSV HTTP client: {error}")))?;
+        .map_err(|error| {
+            DependencyScanError::Walk(format!("cannot initialize OSV HTTP client: {error}"))
+        })?;
 
     let package_list: Vec<Package> = packages.into_iter().collect();
     let mut advisory_ids = BTreeSet::new();
     let mut api_error = None;
 
     for chunk in package_list.chunks(MAX_PACKAGES_PER_BATCH) {
-        let request = BatchRequest {
-            queries: chunk
-                .iter()
-                .map(|package| BatchQuery {
-                    package: PackageQuery {
-                        ecosystem: &package.ecosystem,
-                        name: &package.name,
-                    },
-                    version: &package.version,
-                })
-                .collect(),
-        };
-        let response = client.post(OSV_BATCH_URL).json(&request).send();
-        let response = match response {
-            Ok(response) => response,
-            Err(error) => {
-                api_error = Some(format!("OSV querybatch request failed: {error}"));
-                break;
-            }
-        };
-        if !response.status().is_success() {
-            api_error = Some(format!("OSV querybatch returned HTTP {}", response.status()));
+        if let Err(error) = query_batch_pages(&client, chunk, &mut advisory_ids, &mut coverage) {
+            api_error = Some(error);
             break;
-        }
-        let decoded: BatchResponse = match response.json() {
-            Ok(decoded) => decoded,
-            Err(error) => {
-                api_error = Some(format!("OSV querybatch response was invalid: {error}"));
-                break;
-            }
-        };
-        if decoded.results.len() != chunk.len() {
-            api_error = Some(format!(
-                "OSV querybatch response count mismatch: expected {}, received {}.",
-                chunk.len(),
-                decoded.results.len()
-            ));
-            break;
-        }
-        for result in decoded.results {
-            advisory_ids.extend(result.vulns.into_iter().map(|vulnerability| vulnerability.id));
         }
     }
 
@@ -291,12 +351,17 @@ pub fn scan_dependencies(
         report.engines.push(EngineStatus {
             engine: ENGINE_ID.to_owned(),
             status: EngineState::Error,
-            message: Some("Dependency inventory completed, but OSV advisory lookup did not.".to_owned()),
+            message: Some(
+                "Dependency inventory completed, but OSV advisory lookup did not.".to_owned(),
+            ),
             coverage,
             duration_ms: Some(elapsed_ms(started)),
         });
         report.limitations.push(error);
-        report.limitations.push("No vulnerability-free conclusion can be drawn because advisory lookup failed.".to_owned());
+        report.limitations.push(
+            "No vulnerability-free conclusion can be drawn because advisory lookup failed."
+                .to_owned(),
+        );
         report.refresh_summary();
         return Ok(report);
     }
@@ -304,9 +369,13 @@ pub fn scan_dependencies(
     let package_by_key: HashMap<(String, String, String), Vec<&Package>> = {
         let mut map: HashMap<(String, String, String), Vec<&Package>> = HashMap::new();
         for package in &package_list {
-            map.entry((package.ecosystem.clone(), package.name.clone(), package.version.clone()))
-                .or_default()
-                .push(package);
+            map.entry((
+                package.ecosystem.clone(),
+                package.name.clone(),
+                package.version.clone(),
+            ))
+            .or_default()
+            .push(package);
         }
         map
     };
@@ -317,7 +386,9 @@ pub fn scan_dependencies(
         let response = match client.get(&url).send() {
             Ok(response) => response,
             Err(error) => {
-                coverage.limitations.push(format!("Could not fetch advisory {advisory_id}: {error}"));
+                coverage
+                    .limitations
+                    .push(format!("Could not fetch advisory {advisory_id}: {error}"));
                 continue;
             }
         };
@@ -331,14 +402,23 @@ pub fn scan_dependencies(
         let advisory: Value = match response.json() {
             Ok(advisory) => advisory,
             Err(error) => {
-                coverage.limitations.push(format!("Advisory {advisory_id} was invalid JSON: {error}"));
+                coverage
+                    .limitations
+                    .push(format!("Advisory {advisory_id} was invalid JSON: {error}"));
                 continue;
             }
         };
-        let summary = advisory.get("summary").and_then(Value::as_str).unwrap_or("Known vulnerability in dependency");
-        let details = advisory.get("details").and_then(Value::as_str).unwrap_or(summary);
+        let summary = advisory
+            .get("summary")
+            .and_then(Value::as_str)
+            .unwrap_or("Known vulnerability in dependency");
+        let details = advisory
+            .get("details")
+            .and_then(Value::as_str)
+            .unwrap_or(summary);
         let severity = advisory_severity(&advisory);
-        let references = advisory.get("references")
+        let references = advisory
+            .get("references")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
@@ -346,30 +426,52 @@ pub fn scan_dependencies(
             .take(8)
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        let affected = advisory.get("affected").and_then(Value::as_array).cloned().unwrap_or_default();
+        let affected = advisory
+            .get("affected")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
 
         for affected_package in affected {
-            let package_name = affected_package.pointer("/package/name").and_then(Value::as_str).unwrap_or("");
-            let ecosystem = affected_package.pointer("/package/ecosystem").and_then(Value::as_str).unwrap_or("");
+            let package_name = affected_package
+                .pointer("/package/name")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let ecosystem = affected_package
+                .pointer("/package/ecosystem")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let versions = affected_package.get("versions").and_then(Value::as_array);
             let ranges = affected_package.get("ranges").and_then(Value::as_array);
             for package in &package_list {
                 if package.name != package_name || package.ecosystem != ecosystem {
                     continue;
                 }
-                let version_listed = versions.is_some_and(|items| items.iter().any(|item| item.as_str() == Some(&package.version)));
-                let range_listed = ranges.is_some_and(|items| version_in_affected_range(&package.version, items));
+                let version_listed = versions.is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| item.as_str() == Some(&package.version))
+                });
+                let range_listed =
+                    ranges.is_some_and(|items| version_in_affected_range(&package.version, items));
                 if !version_listed && !range_listed {
                     continue;
                 }
-                let key = (package.ecosystem.clone(), package.name.clone(), package.version.clone());
+                let key = (
+                    package.ecosystem.clone(),
+                    package.name.clone(),
+                    package.version.clone(),
+                );
                 let instances = package_by_key.get(&key).cloned().unwrap_or_default();
                 for instance in instances {
                     let fixed = fixed_versions(&affected_package);
                     let remediation = if fixed.is_empty() {
                         "Review the advisory and upgrade to a vendor-confirmed patched release when available.".to_owned()
                     } else {
-                        format!("Upgrade to a fixed release where compatible: {}.", fixed.join(", "))
+                        format!(
+                            "Upgrade to a fixed release where compatible: {}.",
+                            fixed.join(", ")
+                        )
                     };
                     let location = Some(FindingLocation {
                         path: Some(instance.lockfile.clone()),
@@ -377,7 +479,14 @@ pub fn scan_dependencies(
                         column: None,
                     });
                     findings.push(Finding {
-                        id: format!("OSV:{}:{}:{}:{}:{}", advisory_id, instance.ecosystem, instance.name, instance.version, instance.lockfile),
+                        id: format!(
+                            "OSV:{}:{}:{}:{}:{}",
+                            advisory_id,
+                            instance.ecosystem,
+                            instance.name,
+                            instance.version,
+                            instance.lockfile
+                        ),
                         engine: ENGINE_ID.to_owned(),
                         category: "dependency_vulnerability".to_owned(),
                         rule_id: advisory_id.clone(),
@@ -389,10 +498,17 @@ pub fn scan_dependencies(
                             details, instance.name, instance.version, instance.ecosystem
                         ),
                         location,
-                        evidence_redacted: Some(format!("Resolved package coordinate: {}@{}", instance.name, instance.version)),
+                        evidence_redacted: Some(format!(
+                            "Resolved package coordinate: {}@{}",
+                            instance.name, instance.version
+                        )),
                         remediation: Some(remediation),
                         references: references.clone(),
-                        tags: vec!["osv".to_owned(), "known-vulnerability".to_owned(), instance.ecosystem.clone()],
+                        tags: vec![
+                            "osv".to_owned(),
+                            "known-vulnerability".to_owned(),
+                            instance.ecosystem.clone(),
+                        ],
                     });
                 }
             }
@@ -433,14 +549,29 @@ enum ParseLockError {
 fn parse_cargo_lock(content: &str, lockfile: &str) -> Result<Vec<Package>, ParseLockError> {
     let document: toml::Value = toml::from_str(content)
         .map_err(|error| ParseLockError::Invalid(format!("invalid TOML: {error}")))?;
-    let packages = document.get("package").and_then(toml::Value::as_array)
+    let packages = document
+        .get("package")
+        .and_then(toml::Value::as_array)
         .ok_or_else(|| ParseLockError::Invalid("missing [[package]] entries".to_owned()))?;
     let mut result = Vec::new();
     for package in packages {
-        let name = package.get("name").and_then(toml::Value::as_str).unwrap_or("");
-        let version = package.get("version").and_then(toml::Value::as_str).unwrap_or("");
-        let source = package.get("source").and_then(toml::Value::as_str).unwrap_or("");
-        if name.is_empty() || version.is_empty() || !source.starts_with("registry+") || !source.contains("crates.io") {
+        let name = package
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .unwrap_or("");
+        let version = package
+            .get("version")
+            .and_then(toml::Value::as_str)
+            .unwrap_or("");
+        let source = package
+            .get("source")
+            .and_then(toml::Value::as_str)
+            .unwrap_or("");
+        if name.is_empty()
+            || version.is_empty()
+            || !source.starts_with("registry+")
+            || !source.contains("crates.io")
+        {
             continue;
         }
         result.push(Package {
@@ -456,20 +587,29 @@ fn parse_cargo_lock(content: &str, lockfile: &str) -> Result<Vec<Package>, Parse
 fn parse_package_lock(content: &str, lockfile: &str) -> Result<Vec<Package>, ParseLockError> {
     let document: Value = serde_json::from_str(content)
         .map_err(|error| ParseLockError::Invalid(format!("invalid JSON: {error}")))?;
-    let version = document.get("lockfileVersion").and_then(Value::as_u64).unwrap_or(1);
+    let version = document
+        .get("lockfileVersion")
+        .and_then(Value::as_u64)
+        .unwrap_or(1);
     if !(2..=3).contains(&version) {
         return Err(ParseLockError::Unsupported(format!(
             "npm lockfileVersion {version} is not supported; only v2/v3 are parsed."
         )));
     }
-    let packages = document.get("packages").and_then(Value::as_object)
-        .ok_or_else(|| ParseLockError::Invalid("missing packages object in npm lockfile".to_owned()))?;
+    let packages = document
+        .get("packages")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            ParseLockError::Invalid("missing packages object in npm lockfile".to_owned())
+        })?;
     let mut result = Vec::new();
     for (path, metadata) in packages {
         if path.is_empty() || metadata.get("link").and_then(Value::as_bool) == Some(true) {
             continue;
         }
-        let name = metadata.get("name").and_then(Value::as_str)
+        let name = metadata
+            .get("name")
+            .and_then(Value::as_str)
             .map(str::to_owned)
             .or_else(|| npm_name_from_path(path));
         let version = metadata.get("version").and_then(Value::as_str);
@@ -522,36 +662,58 @@ fn version_in_affected_range(version: &str, ranges: &[Value]) -> bool {
                 };
             }
             if let Some(fixed) = event.get("fixed").and_then(Value::as_str) {
-                if let Ok(upper) = semver::Version::parse(fixed.strip_prefix('v').unwrap_or(fixed)) {
+                if let Ok(upper) = semver::Version::parse(fixed.strip_prefix('v').unwrap_or(fixed))
+                {
                     let after_lower = lower.as_ref().map_or(true, |start| candidate >= *start);
-                    if after_lower && candidate < upper { return true; }
+                    if after_lower && candidate < upper {
+                        return true;
+                    }
                 }
                 lower = None;
             }
             if let Some(last_affected) = event.get("last_affected").and_then(Value::as_str) {
-                if let Ok(upper) = semver::Version::parse(last_affected.strip_prefix('v').unwrap_or(last_affected)) {
+                if let Ok(upper) =
+                    semver::Version::parse(last_affected.strip_prefix('v').unwrap_or(last_affected))
+                {
                     let after_lower = lower.as_ref().map_or(true, |start| candidate >= *start);
-                    if after_lower && candidate <= upper { return true; }
+                    if after_lower && candidate <= upper {
+                        return true;
+                    }
                 }
                 lower = None;
             }
             if let Some(limit) = event.get("limit").and_then(Value::as_str) {
-                if let Ok(upper) = semver::Version::parse(limit.strip_prefix('v').unwrap_or(limit)) {
+                if let Ok(upper) = semver::Version::parse(limit.strip_prefix('v').unwrap_or(limit))
+                {
                     let after_lower = lower.as_ref().map_or(true, |start| candidate >= *start);
-                    if after_lower && candidate < upper { return true; }
+                    if after_lower && candidate < upper {
+                        return true;
+                    }
                 }
                 lower = None;
             }
         }
-        if lower.as_ref().is_some_and(|start| candidate >= *start) { return true; }
+        if lower.as_ref().is_some_and(|start| candidate >= *start) {
+            return true;
+        }
     }
     false
 }
 
 fn fixed_versions(affected: &Value) -> Vec<String> {
     let mut fixed = BTreeSet::new();
-    for range in affected.get("ranges").and_then(Value::as_array).into_iter().flatten() {
-        for event in range.get("events").and_then(Value::as_array).into_iter().flatten() {
+    for range in affected
+        .get("ranges")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        for event in range
+            .get("events")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             if let Some(version) = event.get("fixed").and_then(Value::as_str) {
                 fixed.insert(version.to_owned());
             }
@@ -561,7 +723,8 @@ fn fixed_versions(affected: &Value) -> Vec<String> {
 }
 
 fn advisory_severity(advisory: &Value) -> Severity {
-    let database_severity = advisory.pointer("/database_specific/severity")
+    let database_severity = advisory
+        .pointer("/database_specific/severity")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_ascii_uppercase();
@@ -572,8 +735,11 @@ fn advisory_severity(advisory: &Value) -> Severity {
         "LOW" => return Severity::Low,
         _ => {}
     }
-    let score = advisory.get("severity").and_then(Value::as_array)
-        .into_iter().flatten()
+    let score = advisory
+        .get("severity")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
         .filter_map(|item| item.get("score").and_then(Value::as_str))
         .filter_map(|score| score.parse::<f32>().ok())
         .fold(0.0_f32, f32::max);
@@ -606,6 +772,26 @@ fn relative_path(root: &Path, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_response_keeps_per_query_page_tokens() {
+        let response: BatchResponse = serde_json::from_value(serde_json::json!({
+            "results": [
+                {
+                    "vulns": [{"id": "GHSA-example"}],
+                    "next_page_token": "page-two"
+                },
+                {"vulns": []}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(response.results.len(), 2);
+        assert_eq!(
+            response.results[0].next_page_token.as_deref(),
+            Some("page-two")
+        );
+        assert!(response.results[1].next_page_token.is_none());
+    }
 
     #[test]
     fn parses_cargo_lock_registry_packages_only() {

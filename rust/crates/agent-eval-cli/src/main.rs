@@ -116,7 +116,10 @@ fn run() -> Result<(), String> {
             timeout_seconds,
         } => {
             if max_lockfile_bytes == 0 || timeout_seconds == 0 {
-                return Err("--max-lockfile-bytes and --timeout-seconds must be greater than zero".to_owned());
+                return Err(
+                    "--max-lockfile-bytes and --timeout-seconds must be greater than zero"
+                        .to_owned(),
+                );
             }
             let report = scan_dependencies(
                 &path,
