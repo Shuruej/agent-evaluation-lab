@@ -365,7 +365,7 @@ mod tests {
             fs::create_dir_all(temp.0.join(directory)).unwrap();
             fs::write(
                 temp.0.join(directory).join("secret.txt"),
-                "api_key=\\"generated-secret-value\\"",
+                "api_key=\"generated-secret-value\"",
             )
             .unwrap();
         }
