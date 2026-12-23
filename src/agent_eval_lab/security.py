@@ -101,7 +101,7 @@ def _scan_gitleaks(base: Path) -> Dict[str, Any]:
             report_path = str(Path(tmp) / "gitleaks-report.json")
             completed = subprocess.run(
                 [binary, command_name, "--report-format", "json", "--report-path",
-                 report_path, "--redact", str(base)],
+                 report_path, "--redact"] + (["--log-opts=--all"] if command_name == "git" else []) + [str(base)],
                 capture_output=True, text=True, timeout=300, check=False,
             )
             if completed.returncode not in (0, 1):
