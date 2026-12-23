@@ -5,7 +5,6 @@ Target code is executed only when the user explicitly invokes the sandbox comman
 """
 from __future__ import annotations
 
-import hashlib
 import re
 import shutil
 import subprocess
@@ -20,7 +19,7 @@ SECRET_REDACTIONS = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S), "[REDACTED PRIVATE KEY]"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED AWS KEY]"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"), "[REDACTED TOKEN]"),
-    (re.compile(r"(?i)(api[_-]?key|secret|access[_-]?token|password)\s*[:=]\s*['\"]?[^\s,'\";]{8,}"), r"\1=[REDACTED]"),
+    (re.compile(r"(?i)(api[_-]?key|secret|access[_-]?token|token|password)\s*[:=]\s*['\"]?[^\s,'\";]{8,}"), r"\1=[REDACTED]"),
 ]
 
 
