@@ -24,7 +24,7 @@ def _parser():
     scan.add_argument("--output", "-o", help="write JSON report to this path")
     scan.add_argument("--with-osv", action="store_true",
                       help="invoke installed osv-scanner for known dependency advisories")
-    scan.add_argument("--fail-on", choices=("critical", "high", "medium", "low"), default=None,
+    scan.add_argument("--fail-on", choices=("any", "critical", "high", "medium", "low"), default=None,
                       help="exit 1 when findings at this severity or above are present")
     return parser
 
@@ -48,10 +48,14 @@ def main(argv=None):
             print("error: {}".format(exc), file=sys.stderr)
             return 2
         if args.fail_on:
-            rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
-            threshold = rank[args.fail_on]
-            if any(rank[item["severity"]] >= threshold for item in report["findings"]):
-                return 1
+            if args.fail_on == "any":
+                if report["findings"] or report["summary"]["known_dependency_advisories"]:
+                    return 1
+            else:
+                rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+                threshold = rank[args.fail_on]
+                if any(rank[item["severity"]] >= threshold for item in report["findings"]):
+                    return 1
         return 0
     try:
         report = compare_runs(load_jsonl(args.baseline), load_jsonl(args.candidate))
