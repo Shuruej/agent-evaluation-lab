@@ -81,7 +81,7 @@ class RepositorySecurityTests(unittest.TestCase):
             workflow = Path(directory) / ".github" / "workflows"
             workflow.mkdir(parents=True)
             (workflow / "ci.yml").write_text(
-                "on:\\npull_request_target:\\npermissions: write-all\\n",
+                "on:\npull_request_target:\npermissions: write-all\n",
                 encoding="utf-8",
             )
             report = scan_repository(directory)
