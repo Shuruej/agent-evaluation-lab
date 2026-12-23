@@ -24,6 +24,8 @@ def _parser():
     scan.add_argument("--output", "-o", help="write JSON report to this path")
     scan.add_argument("--with-osv", action="store_true",
                       help="invoke installed osv-scanner for known dependency advisories")
+    scan.add_argument("--with-trivy", action="store_true", help="invoke installed Trivy for vulnerabilities, secrets, misconfigurations and licenses")
+    scan.add_argument("--with-gitleaks", action="store_true", help="invoke installed Gitleaks for current files or Git history")
     scan.add_argument("--fail-on", choices=("any", "critical", "high", "medium", "low"), default=None,
                       help="exit 1 when findings at this severity or above are present")
     return parser
@@ -42,7 +44,7 @@ def main(argv=None):
     args = _parser().parse_args(argv)
     if args.command == "scan":
         try:
-            report = scan_repository(args.path, with_osv=args.with_osv)
+            report = scan_repository(args.path, with_osv=args.with_osv, with_trivy=args.with_trivy, with_gitleaks=args.with_gitleaks)
             _write_report(report, args.output)
         except (ValueError, OSError) as exc:
             print("error: {}".format(exc), file=sys.stderr)

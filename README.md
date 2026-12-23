@@ -19,9 +19,15 @@ Optional known-vulnerability scan using Google's OSV-Scanner (must be installed 
 
 ```bash
 agent-eval scan ./path-to-repository --with-osv --output security-report.json
+agent-eval scan ./path-to-repository --with-trivy --with-gitleaks --output deep-report.json
 ```
 
-The scanner does not install dependencies, import project modules, run setup scripts, execute build steps, or send repository contents to a service. With `--with-osv`, it invokes the locally installed `osv-scanner` binary in read-only source-scan mode; that tool may access its vulnerability database over the network.
+Optional integrations (install separately):
+- **OSV-Scanner** checks supported dependency manifests and lockfiles against known vulnerability advisories.
+- **Trivy** checks dependencies, secrets, infrastructure misconfigurations and licenses.
+- **Gitleaks** scans the working tree or Git history for exposed credentials. The scanner never includes secret values in its report.
+
+The scanner does not install dependencies, import project modules, run setup scripts, or execute build steps. The optional scanners are invoked as separate local binaries. OSV-Scanner and Trivy may update/query vulnerability databases over the network; Gitleaks inspects local files and Git history. Review each tool's own data-handling documentation before scanning sensitive repositories.
 
 ## What the repository scanner checks
 
@@ -30,6 +36,8 @@ The scanner does not install dependencies, import project modules, run setup scr
 - GitHub Actions workflow risks, including privileged `pull_request_target` triggers, broad write permissions, and mutable action tags.
 - Prebuilt executable artifacts and symbolic links.
 - Presence of common dependency manifests, with optional OSV-Scanner integration for known advisories.
+- Optional Trivy integration for vulnerabilities, secrets, infrastructure misconfigurations and license findings.
+- Optional Gitleaks integration for secrets in the working tree and Git history. Secret values are withheld from AgentEval Lab reports.
 
 Findings include a rule ID, severity, confidence, file path, line number, short evidence and explanation. Use `--fail-on high` in automation to fail on high or critical static findings, or `--fail-on any` to fail when any finding or known dependency advisory is reported.
 

@@ -22,6 +22,14 @@ class RepositorySecurityTests(unittest.TestCase):
             self.assertEqual(report["verdict"], "high_risk")
             self.assertTrue(any(f["id"] == "download-and-execute" for f in report["findings"]))
 
+
+    def test_detects_generic_secret_assignment_without_matching_code_strings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.env"
+            path.write_text('API_KEY="abcdefghijklmnop1234"\\n', encoding="utf-8")
+            report = scan_repository(directory)
+        self.assertTrue(any(item["id"] == "generic-secret-assignment" for item in report["findings"]))
+
     def test_redacts_secret_value(self):
         secret = "ghp_" + "A" * 36
         with tempfile.TemporaryDirectory() as directory:
@@ -75,6 +83,53 @@ class RepositorySecurityTests(unittest.TestCase):
         self.assertEqual(report["verdict"], "dependency_review_required")
         self.assertEqual(report["summary"]["known_dependency_advisories"], 1)
         self.assertEqual(report["osv_scanner"]["advisories"][0]["id"], "GHSA-test")
+
+
+    def test_gitleaks_history_findings_are_redacted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = [{
+                "RuleID": "aws-access-token", "File": "config.env", "StartLine": 4,
+                "Description": "AWS token detected", "Secret": "do-not-print-this",
+                "Match": "AWS_SECRET_ACCESS_KEY=do-not-print-this",
+            }]
+            def fake_run(command, **kwargs):
+                report_path = command[command.index("--report-path") + 1]
+                Path(report_path).write_text(json.dumps(report), encoding="utf-8")
+                return subprocess.CompletedProcess(command, 1, stdout="", stderr="")
+            with patch("agent_eval_lab.security.shutil.which", return_value="/usr/bin/gitleaks"):
+                with patch("agent_eval_lab.security.subprocess.run", side_effect=fake_run):
+                    result = scan_repository(directory, with_gitleaks=True)
+        rendered = json.dumps(result)
+        self.assertNotIn("do-not-print-this", rendered)
+        self.assertEqual(result["gitleaks"]["status"], "completed")
+        self.assertTrue(any(item["id"] == "gitleaks:aws-access-token" for item in result["findings"]))
+
+    def test_trivy_vulnerability_and_secret_findings_are_normalized(self):
+        payload = {"Results": [{
+            "Target": "package-lock.json",
+            "Vulnerabilities": [{
+                "VulnerabilityID": "CVE-2099-1234", "PkgName": "example",
+                "InstalledVersion": "1.0.0", "Severity": "CRITICAL",
+                "Title": "Example remote code execution",
+            }],
+            "Secrets": [{
+                "RuleID": "generic-api-key", "Severity": "HIGH",
+                "StartLine": 9, "Title": "Potential API key",
+                "Match": "never-expose-this-secret",
+            }],
+        }]}
+        completed = subprocess.CompletedProcess(
+            args=["trivy"], returncode=0, stdout=json.dumps(payload), stderr=""
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("agent_eval_lab.security.shutil.which", return_value="/usr/bin/trivy"):
+                with patch("agent_eval_lab.security.subprocess.run", return_value=completed):
+                    result = scan_repository(directory, with_trivy=True)
+        rendered = json.dumps(result)
+        self.assertNotIn("never-expose-this-secret", rendered)
+        self.assertEqual(result["trivy"]["finding_count"], 2)
+        self.assertTrue(any(item["id"] == "trivy:vulnerability:CVE-2099-1234" for item in result["findings"]))
+        self.assertEqual(result["verdict"], "high_risk")
 
     def test_invalid_target_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
