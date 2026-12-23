@@ -107,10 +107,7 @@ fn rules() -> &'static [SecretRule] {
 
 /// Walk a repository using gitignore-aware traversal and run conservative secret
 /// heuristics. Raw matches are never copied into reports or terminal output.
-pub fn scan_repository(
-    root: &Path,
-    config: &ScanConfig,
-) -> Result<AssessmentReport, ScanError> {
+pub fn scan_repository(root: &Path, config: &ScanConfig) -> Result<AssessmentReport, ScanError> {
     if !root.exists() || !root.is_dir() {
         return Err(ScanError::InvalidTarget(format!(
             "scan target is not an existing directory: {}",
@@ -276,13 +273,19 @@ fn relative_path(root: &Path, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     struct TempDir(PathBuf);
 
     impl TempDir {
         fn new() -> Self {
-            let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+            let nonce = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
             let path = std::env::temp_dir().join(format!("agent-eval-scan-{nonce}"));
             fs::create_dir_all(&path).unwrap();
             Self(path)
@@ -301,7 +304,8 @@ mod tests {
         fs::write(
             temp.0.join("config.env"),
             "AWS_ACCESS_KEY_ID=AKIA1234567890ABCDEF\napi_key=\"super-secret-value-123\"\n",
-        ).unwrap();
+        )
+        .unwrap();
 
         let report = scan_repository(&temp.0, &ScanConfig::default()).unwrap();
         assert_eq!(report.findings.len(), 2);
@@ -317,7 +321,11 @@ mod tests {
         let temp = TempDir::new();
         fs::create_dir_all(temp.0.join("ignored")).unwrap();
         fs::write(temp.0.join(".gitignore"), "ignored/\n").unwrap();
-        fs::write(temp.0.join("ignored/secret.txt"), "api_key=\"ignored-secret-value\"").unwrap();
+        fs::write(
+            temp.0.join("ignored/secret.txt"),
+            "api_key=\"ignored-secret-value\"",
+        )
+        .unwrap();
         fs::write(temp.0.join("binary.dat"), [0, 159, 146, 150, 255]).unwrap();
         fs::write(temp.0.join("clean.txt"), "ordinary text").unwrap();
 
@@ -340,10 +348,18 @@ mod tests {
         let temp = TempDir::new();
         fs::write(temp.0.join("a.txt"), "one").unwrap();
         fs::write(temp.0.join("b.txt"), "two").unwrap();
-        let report = scan_repository(&temp.0, &ScanConfig {
-            max_files: 1,
-            ..ScanConfig::default()
-        }).unwrap();
-        assert!(report.engines[0].coverage.limitations.iter().any(|item| item.contains("File limit reached")));
+        let report = scan_repository(
+            &temp.0,
+            &ScanConfig {
+                max_files: 1,
+                ..ScanConfig::default()
+            },
+        )
+        .unwrap();
+        assert!(report.engines[0]
+            .coverage
+            .limitations
+            .iter()
+            .any(|item| item.contains("File limit reached")));
     }
 }
