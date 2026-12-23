@@ -202,10 +202,12 @@ class RepositorySecurityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             git_dir = Path(directory) / ".git"
             git_dir.mkdir()
-            (git_dir / "config").write_text(
-                '[remote "origin"]\n    url = https://github.com/example/project.git\n',
-                encoding="utf-8",
-            )
+            config_lines = [
+                '[remote "origin"]',
+                '    url = https://github.com/example/project.git',
+                '',
+            ]
+            (git_dir / "config").write_text("\n".join(config_lines), encoding="utf-8")
             with patch("agent_eval_lab.security.shutil.which", return_value="/usr/bin/scorecard"):
                 with patch("agent_eval_lab.security.subprocess.run", return_value=completed):
                     report = scan_repository(directory, with_scorecard=True)
