@@ -53,7 +53,10 @@ def main(argv=None):
     args = _parser().parse_args(argv)
     if args.command == "sandbox":
         try:
-            command = json.loads(args.sandbox_command_json)
+            try:
+                command = json.loads(args.sandbox_command_json)
+            except json.JSONDecodeError as exc:
+                raise SandboxError("--command-json must contain valid JSON: {}".format(exc))
             if not isinstance(command, list) or not all(isinstance(item, str) for item in command):
                 raise SandboxError("--command-json must be a JSON array of strings")
             report = run_sandbox(args.path, args.image, command, timeout=args.timeout)
