@@ -243,7 +243,9 @@ mod tests {
             identifier: "local-agent".to_owned(),
             revision: Some("abc123".to_owned()),
         });
-        report\n            .findings\n            .push(sample_finding("F-001", Severity::High));
+        report
+            .findings
+            .push(sample_finding("F-001", Severity::High));
         report.refresh_summary();
 
         let encoded = serde_json::to_string(&report).expect("serialize report");
@@ -282,7 +284,10 @@ mod tests {
         report.findings.push(sample_finding("duplicate", Severity::Low));
         report.findings.push(sample_finding("duplicate", Severity::High));
 
-        assert!(report\n            .validate()\n            .unwrap_err()\n            .contains("duplicate finding id"));
+        assert!(report
+            .validate()
+            .unwrap_err()
+            .contains("duplicate finding id"));
     }
 
     #[test]
