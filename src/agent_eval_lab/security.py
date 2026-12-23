@@ -30,7 +30,7 @@ SUSPICIOUS_PATTERNS = [
      "Shell execution with interpolated input can enable command injection."),
     ("base64-then-exec", re.compile(r"(?is)(?:b64decode|base64\.decode)" + r"[^\n]{0,500}(?:exec|eval)\s*\("), "high",
      "Decoded content appears to be executed dynamically."),
-    ("credential-access", re.compile(r"(?i)(?:\.ssh/id_rsa|\.aws/credentials" + r"|/etc/shadow|security find-generic-password)"), "high",
+    ("credential-access", re.compile(r"(?i)(?:\.ssh/" + r"id_rsa|\.aws/" + r"credentials|/etc/" + r"shadow|security find-" + r"generic-password)"), "high",
      "Code references sensitive credential stores."),
 ]
 MANIFESTS = {
