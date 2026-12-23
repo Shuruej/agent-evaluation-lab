@@ -227,6 +227,11 @@ def _is_test_or_fixture_path(path: str) -> bool:
     name = parts[-1] if parts else ""
     return bool(re.search(r"(?:^|[._-])test(?:[._-]|$)|(?:^|[._-])fixture(?:[._-]|$)", name))
 
+
+def _is_nonproduction_path(path: str) -> bool:
+    parts = [part.lower() for part in Path(path).parts]
+    return _is_test_or_fixture_path(path) or "docs" in parts or Path(path).suffix.lower() in {".md", ".rst"}
+
 def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False, with_gitleaks: bool = False) -> Dict[str, Any]:
     """Scan a local source tree without executing project code."""
     base = Path(root).resolve()
@@ -278,15 +283,16 @@ def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False,
                 for rule, pattern, severity, message in SUSPICIOUS_PATTERNS:
                     match = pattern.search(line)
                     if match:
-                        test_fixture = _is_test_or_fixture_path(rel)
-                        reported_severity = "medium" if test_fixture and rule == "download-and-execute" else severity
-                        confidence = "low" if test_fixture and rule == "download-and-execute" else "medium"
+                        nonproduction = _is_nonproduction_path(rel)
+                        downgrade = nonproduction and severity in {"critical", "high"}
+                        reported_severity = "medium" if downgrade else severity
+                        confidence = "low" if nonproduction else "medium"
                         reported_message = message
-                        if test_fixture and rule == "download-and-execute":
-                            reported_message = "Download-and-execute pattern appears in a test or fixture path; verify whether it is inert sample data or executable test setup."
+                        if nonproduction:
+                            reported_message = message + " This match is in documentation, tests, or fixture data; review context before treating it as executable behavior."
                         findings.append(_finding(rule, reported_severity, rel, line_no, safe_line,
                                                  reported_message, confidence))
-                if rel.startswith(".github/workflows/"):
+                if rel.startswith(".github/workflows/") and not line.lstrip().startswith("#"):
                     if re.search(r"(?i)pull_request_target", line):
                         suspicious_workflows += 1
                         findings.append(_finding("workflow-pull-request-target", "high", rel, line_no, safe_line,
