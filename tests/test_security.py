@@ -26,7 +26,9 @@ class RepositorySecurityTests(unittest.TestCase):
     def test_detects_generic_secret_assignment_without_matching_code_strings(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.env"
-            path.write_text('API_KEY="abcdefghijklmnop1234"\\n', encoding="utf-8")
+            key_name = "API_" + "KEY"
+            secret_value = "a" * 24
+            path.write_text(key_name + "=" + chr(34) + secret_value + chr(34) + chr(10), encoding="utf-8")
             report = scan_repository(directory)
         self.assertTrue(any(item["id"] == "generic-secret-assignment" for item in report["findings"]))
 
