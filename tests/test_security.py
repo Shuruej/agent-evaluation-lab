@@ -203,7 +203,7 @@ class RepositorySecurityTests(unittest.TestCase):
             git_dir = Path(directory) / ".git"
             git_dir.mkdir()
             (git_dir / "config").write_text(
-                '[remote "origin"]\\n    url = https://github.com/example/project.git\\n',
+                '[remote "origin"]\n    url = https://github.com/example/project.git\n',
                 encoding="utf-8",
             )
             with patch("agent_eval_lab.security.shutil.which", return_value="/usr/bin/scorecard"):
