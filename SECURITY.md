@@ -8,7 +8,7 @@ Security fixes are currently provided on the `main` branch. There are no stable 
 
 Please do not open a public issue for an unpatched vulnerability.
 
-Use GitHub's **Report a vulnerability** feature in this repository's Security tab to submit a private report. Include:
+Use GitHub's [Report a vulnerability](https://github.com/Shuruej/agent-evaluation-lab/security/advisories/new) feature to submit a private report. Include:
 - Affected commit, file or release.
 - Reproduction steps or a proof of concept.
 - Expected impact and any prerequisites.
