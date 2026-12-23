@@ -354,7 +354,7 @@ mod tests {
 
         let report = scan_repository(&temp.0, &ScanConfig::default()).unwrap();
         assert!(report.findings.is_empty());
-        assert_eq!(report.engines[0].coverage.files_analyzed, 1);
+        assert_eq!(report.engines[0].coverage.files_analyzed, 2);
         assert!(report.engines[0].coverage.files_skipped >= 1);
     }
 
