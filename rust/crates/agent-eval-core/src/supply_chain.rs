@@ -523,21 +523,21 @@ fn version_in_affected_range(version: &str, ranges: &[Value]) -> bool {
             }
             if let Some(fixed) = event.get("fixed").and_then(Value::as_str) {
                 if let Ok(upper) = semver::Version::parse(fixed.strip_prefix('v').unwrap_or(fixed)) {
-                    let after_lower = lower.as_ref().is_none_or(|start| candidate >= *start);
+                    let after_lower = lower.as_ref().map_or(true, |start| candidate >= *start);
                     if after_lower && candidate < upper { return true; }
                 }
                 lower = None;
             }
             if let Some(last_affected) = event.get("last_affected").and_then(Value::as_str) {
                 if let Ok(upper) = semver::Version::parse(last_affected.strip_prefix('v').unwrap_or(last_affected)) {
-                    let after_lower = lower.as_ref().is_none_or(|start| candidate >= *start);
+                    let after_lower = lower.as_ref().map_or(true, |start| candidate >= *start);
                     if after_lower && candidate <= upper { return true; }
                 }
                 lower = None;
             }
             if let Some(limit) = event.get("limit").and_then(Value::as_str) {
                 if let Ok(upper) = semver::Version::parse(limit.strip_prefix('v').unwrap_or(limit)) {
-                    let after_lower = lower.as_ref().is_none_or(|start| candidate >= *start);
+                    let after_lower = lower.as_ref().map_or(true, |start| candidate >= *start);
                     if after_lower && candidate < upper { return true; }
                 }
                 lower = None;
