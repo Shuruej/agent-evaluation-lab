@@ -225,7 +225,7 @@ class RepositorySecurityTests(unittest.TestCase):
             report = [{
                 "RuleID": "generic-api-key", "File": "tests/fixtures/sample.env",
                 "StartLine": 2, "Description": "Example credential in test data",
-                "Secret": "never-render-this",
+                "Secret": "never-" + "render-this",
             }]
             def fake_run(command, **kwargs):
                 report_path = command[command.index("--report-path") + 1]
