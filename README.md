@@ -57,11 +57,32 @@ The `compare` command reads JSONL traces and checks expected outputs and ordered
 agent-eval compare baseline.jsonl candidate.jsonl --output report.json --fail-on-regression
 ```
 
+## Rust engine (foundation)
+
+The Rust workspace is being introduced alongside the existing Python CLI. This first slice establishes a shared, versioned assessment-report contract and a small validation CLI; it does not yet replace Python scanning or trace comparison.
+
+Requires the stable Rust toolchain.
+
+```bash
+cargo fmt --all -- --check
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+
+cargo run -p agent-eval-cli -- schema-version
+cargo run -p agent-eval-cli -- validate-report security-report.json
+```
+
+The report schema deliberately records engine states such as `not_installed`, `unsupported`, `error` and `skipped`, plus explicit coverage and limitations. A structurally valid report is not a safety certification. Evidence fields must contain redacted content only.
+
 ## Development
+
+Python tests:
 
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
+
+Rust tests and checks are run by the dedicated Rust GitHub Actions workflow.
 
 ## License
 
