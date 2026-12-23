@@ -130,6 +130,25 @@ pub fn scan_repository(root: &Path, config: &ScanConfig) -> Result<AssessmentRep
     let mut truncated = false;
 
     let walker = WalkBuilder::new(&canonical_root)
+        .filter_entry(|entry| {
+            if entry.depth() == 0 || !entry.file_type().is_some_and(|kind| kind.is_dir()) {
+                return true;
+            }
+            let name = entry.file_name().to_string_lossy();
+            !matches!(
+                name.as_ref(),
+                ".git"
+                    | "node_modules"
+                    | "vendor"
+                    | "target"
+                    | "dist"
+                    | "build"
+                    | ".venv"
+                    | "venv"
+                    | "__pycache__"
+                    | ".next"
+            )
+        })
         .hidden(false)
         .git_ignore(true)
         .git_global(true)
@@ -210,10 +229,12 @@ pub fn scan_repository(root: &Path, config: &ScanConfig) -> Result<AssessmentRep
         ));
     }
 
+    findings.sort_by(|left, right| left.id.cmp(&right.id));
     report.findings = findings;
+    let coverage_incomplete = coverage.files_skipped > 0 || !coverage.limitations.is_empty();
     report.engines.push(EngineStatus {
         engine: ENGINE_ID.to_owned(),
-        status: if report.findings.is_empty() {
+        status: if report.findings.is_empty() && !coverage_incomplete {
             EngineState::NoFindings
         } else {
             EngineState::Completed
@@ -333,6 +354,24 @@ mod tests {
         assert!(report.findings.is_empty());
         assert_eq!(report.engines[0].coverage.files_analyzed, 1);
         assert!(report.engines[0].coverage.files_skipped >= 1);
+    }
+
+    #[test]
+    fn excludes_common_generated_and_dependency_directories() {
+        let temp = TempDir::new();
+        for directory in ["node_modules", "target", ".git", "vendor"] {
+            fs::create_dir_all(temp.0.join(directory)).unwrap();
+            fs::write(
+                temp.0.join(directory).join("secret.txt"),
+                "api_key=\\"generated-secret-value\\"",
+            )
+            .unwrap();
+        }
+        fs::write(temp.0.join("source.txt"), "ordinary source").unwrap();
+
+        let report = scan_repository(&temp.0, &ScanConfig::default()).unwrap();
+        assert!(report.findings.is_empty());
+        assert_eq!(report.engines[0].coverage.files_analyzed, 1);
     }
 
     #[test]
