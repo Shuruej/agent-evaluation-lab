@@ -219,6 +219,14 @@ def _scan_trivy(base: Path) -> Dict[str, Any]:
         state.update(status="error", message=str(exc)[:1000])
     return {"state": state, "findings": findings}
 
+
+def _is_test_or_fixture_path(path: str) -> bool:
+    parts = [part.lower() for part in Path(path).parts]
+    if any(part in {"test", "tests", "testdata", "fixture", "fixtures", "example", "examples", "mock", "mocks", "__tests__", "spec", "specs"} for part in parts):
+        return True
+    name = parts[-1] if parts else ""
+    return bool(re.search(r"(?:^|[._-])test(?:[._-]|$)|(?:^|[._-])fixture(?:[._-]|$)", name))
+
 def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False, with_gitleaks: bool = False) -> Dict[str, Any]:
     """Scan a local source tree without executing project code."""
     base = Path(root).resolve()
@@ -270,8 +278,14 @@ def scan_repository(root: str, with_osv: bool = False, with_trivy: bool = False,
                 for rule, pattern, severity, message in SUSPICIOUS_PATTERNS:
                     match = pattern.search(line)
                     if match:
-                        findings.append(_finding(rule, severity, rel, line_no, safe_line,
-                                                 message, "medium"))
+                        test_fixture = _is_test_or_fixture_path(rel)
+                        reported_severity = "medium" if test_fixture and rule == "download-and-execute" else severity
+                        confidence = "low" if test_fixture and rule == "download-and-execute" else "medium"
+                        reported_message = message
+                        if test_fixture and rule == "download-and-execute":
+                            reported_message = "Download-and-execute pattern appears in a test or fixture path; verify whether it is inert sample data or executable test setup."
+                        findings.append(_finding(rule, reported_severity, rel, line_no, safe_line,
+                                                 reported_message, confidence))
                 if rel.startswith(".github/workflows/"):
                     if re.search(r"(?i)pull_request_target", line):
                         suspicious_workflows += 1
