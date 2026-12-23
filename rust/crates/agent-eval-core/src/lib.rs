@@ -6,7 +6,6 @@
 mod report;
 
 pub use report::{
-    AssessmentReport, AssessmentSummary, AssessmentTarget, Confidence, Coverage,
-    EngineState, EngineStatus, Finding, FindingLocation, Severity, TargetKind,
-    REPORT_SCHEMA_VERSION,
+    AssessmentReport, AssessmentSummary, AssessmentTarget, Confidence, Coverage, EngineState,
+    EngineStatus, Finding, FindingLocation, Severity, TargetKind, REPORT_SCHEMA_VERSION,
 };
